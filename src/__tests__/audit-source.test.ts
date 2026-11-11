@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fetchSnapshot, rowsToSnapshot, TABLES_SQL, POLICIES_SQL } from '../cli/audit/source.js';
+import { fetchSnapshot, functionsSql, FUNCTION_CAP, rowsToSnapshot, TABLES_SQL, POLICIES_SQL } from '../cli/audit/source.js';
 import { CliError } from '../cli/output.js';
 
 const tableRow = {
@@ -10,6 +10,12 @@ const tableRow = {
 const policyRow = {
   schema_name: 'public', table_name: 'notes', policy_name: 'own', cmd: 'SELECT', permissive: 'PERMISSIVE',
   roles: '{authenticated}', qual: '(user_id = ( SELECT auth.uid() AS uid))', with_check: null,
+};
+
+const fnPolicyRow = { ...policyRow, policy_name: 'by_fn', qual: '(app_can_read(id) AND missing_fn(id))' };
+const fnRow = {
+  schema_name: 'public', function_name: 'app_can_read', args: 'p_id uuid', security_definer: true, uses_auth: 't',
+  body: ' BEGIN\n  RETURN EXISTS (SELECT 1 FROM orders WHERE customer_id = auth.uid()); END ',
 };
 
 function apiFetch(responses: Array<{ status: number; body?: unknown; headers?: Record<string, string> }>, calls: any[] = []) {
@@ -49,9 +55,63 @@ describe('rowsToSnapshot', () => {
 });
 
 describe('SQL is catalog-only', () => {
-  it.each([TABLES_SQL, POLICIES_SQL])('has no write or data reads', (sql) => {
+  it.each([TABLES_SQL, POLICIES_SQL, functionsSql(['app_can_read'])!])('has no write or data reads', (sql) => {
     expect(sql).toMatch(/^\s*SELECT/);
     expect(sql).not.toMatch(/\b(INSERT INTO|UPDATE |DELETE FROM|DROP |ALTER |CREATE )/);
+  });
+});
+
+describe('function context (second query, same read-only transport)', () => {
+  it('rowsToSnapshot maps function rows; omitted rows leave functions undefined', () => {
+    expect(rowsToSnapshot([tableRow], [policyRow]).functions).toBeUndefined();
+    const s = rowsToSnapshot([tableRow], [fnPolicyRow], [fnRow]);
+    expect(s.functions).toEqual([
+      { schema: 'public', name: 'app_can_read', args: 'p_id uuid', securityDefiner: true, usesAuthUid: true, definition: 'BEGIN RETURN EXISTS (SELECT 1 FROM orders WHERE customer_id = auth.uid()); END' },
+    ]);
+  });
+  it('functionsSql validates names, dedupes, caps and returns null when empty', () => {
+    expect(functionsSql([])).toBeNull();
+    expect(functionsSql(["x'; DROP TABLE t; --"])).toBeNull();
+    const sql = functionsSql(['public.App_Can_Read', 'app_can_read', '"other_fn"'])!;
+    expect(sql).toContain("IN ('app_can_read', 'other_fn')");
+    expect(sql).toContain('pg_catalog.pg_proc');
+    expect(sql).toContain(`LIMIT ${FUNCTION_CAP}`);
+    const many = functionsSql(Array.from({ length: 80 }, (_, i) => `fn_${i}`))!;
+    expect(many.match(/'fn_\d+'/g)).toHaveLength(FUNCTION_CAP);
+  });
+  it('mode B queries functions only for unclassified policies, inside the read-only transaction', async () => {
+    const queries: string[] = [];
+    const c = {
+      connect: async () => {}, end: async () => {},
+      query: async (sql: string) => {
+        queries.push(sql);
+        if (sql === TABLES_SQL) return { rows: [tableRow] };
+        if (sql === POLICIES_SQL) return { rows: [fnPolicyRow] };
+        if (sql.includes('pg_catalog.pg_proc')) return { rows: [fnRow] };
+        return { rows: [] };
+      },
+    };
+    const s = await fetchSnapshot({ mode: 'db', dbUrl: 'postgres://u:p@h/db', createClient: () => c });
+    expect(s.functions).toHaveLength(1);
+    expect(queries[0]).toBe('BEGIN READ ONLY');
+    expect(queries[3]).toContain("IN ('app_can_read', 'missing_fn')");
+    expect(queries.at(-1)).toBe('ROLLBACK');
+    // classified policies need no function lookup: one query set stays at 2 + 0
+    const c2 = { ...c, query: async (sql: string) => { queries.push(sql); return { rows: sql === TABLES_SQL ? [tableRow] : sql === POLICIES_SQL ? [policyRow] : [] }; } };
+    queries.length = 0;
+    const s2 = await fetchSnapshot({ mode: 'db', dbUrl: 'postgres://u:p@h/db', createClient: () => c2 });
+    expect(s2.functions).toBeUndefined();
+    expect(queries.some((q) => q.includes('pg_proc'))).toBe(false);
+  });
+  it('mode A posts the function query to the same read-only endpoint', async () => {
+    const calls: any[] = [];
+    const f = apiFetch([{ status: 201, body: [tableRow] }, { status: 201, body: [fnPolicyRow] }, { status: 201, body: [fnRow] }], calls);
+    const s = await fetchSnapshot({ mode: 'api', projectRef: 'abcdefghijklmnopqrst', accessToken: 'tok', fetch: f });
+    expect(calls).toHaveLength(3);
+    expect(calls[2].url).toBe(calls[0].url);
+    expect(calls[2].url).toMatch(/query\/read-only$/);
+    expect(JSON.parse(calls[2].init.body).query).toContain('pg_catalog.pg_proc');
+    expect(s.functions?.[0]).toMatchObject({ name: 'app_can_read', securityDefiner: true, usesAuthUid: true });
   });
 });
 

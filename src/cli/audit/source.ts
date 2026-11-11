@@ -4,12 +4,14 @@
  *   - mode B: `pg` with a connection string (read-only transaction);
  *   - mode A: Supabase Management API `database/query/read-only`.
  * Catalog queries only (pg_class, pg_namespace, pg_policies, privilege
- * functions): no table row is ever read, and nothing is written.
+ * functions, and pg_proc for the functions unclassified policies call): no
+ * table row is ever read, and nothing is written.
  */
 import { CliError } from '../output.js';
 import { dbConnectTimeoutMs } from '../db-timeout.js';
 import { warn } from '../output.js';
-import type { AuditPolicy, AuditRole, AuditSnapshot, AuditTable, PolicyCmd, RoleGrants } from './types.js';
+import { unclassifiedFunctionNames } from './findings.js';
+import type { AuditFunction, AuditPolicy, AuditRole, AuditSnapshot, AuditTable, PolicyCmd, RoleGrants } from './types.js';
 
 const NON_SYSTEM_SCHEMAS = `n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema'`;
 
@@ -44,6 +46,35 @@ FROM pg_catalog.pg_policies
 WHERE schemaname NOT LIKE 'pg\\_%' AND schemaname <> 'information_schema'
 ORDER BY schemaname, tablename, policyname`;
 
+/** At most this many function names are looked up, and at most this many rows kept. */
+export const FUNCTION_CAP = 50;
+const FUNCTION_BODY_CHARS = 300;
+const SAFE_NAME = /^[a-z_][a-z0-9_]*$/i;
+
+/**
+ * Functions the unclassified policies call, by name (public + user schemas, extension-owned excluded).
+ * Catalog only (pg_proc): names, flags and the first 300 characters of the body; no row data.
+ * Returns null when there is nothing to look up. Names are validated identifiers and quoted as literals.
+ */
+export function functionsSql(names: string[]): string | null {
+  const safe = [...new Set(names.map((n) => n.replace(/"/g, '').split('.').pop()!.toLowerCase()).filter((n) => SAFE_NAME.test(n)))].slice(0, FUNCTION_CAP);
+  if (safe.length === 0) return null;
+  const list = safe.map((n) => `'${n}'`).join(', ');
+  return `
+SELECT n.nspname AS schema_name, p.proname AS function_name,
+       pg_catalog.pg_get_function_identity_arguments(p.oid) AS args,
+       p.prosecdef AS security_definer,
+       (p.prosrc ~* 'auth\\.(uid|jwt)\\s*\\(' OR p.prosrc ~* 'current_setting\\s*\\(\\s*''request\\.jwt') AS uses_auth,
+       pg_catalog.left(p.prosrc, ${FUNCTION_BODY_CHARS}) AS body
+FROM pg_catalog.pg_proc p
+JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+WHERE p.prokind = 'f' AND p.proname IN (${list}) AND ${NON_SYSTEM_SCHEMAS}
+  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d
+                  WHERE d.classid = 'pg_catalog.pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+ORDER BY n.nspname, p.proname, p.oid
+LIMIT ${FUNCTION_CAP}`;
+}
+
 type Row = Record<string, unknown>;
 
 function bool(v: unknown): boolean {
@@ -70,8 +101,29 @@ function grants(row: Row, role: AuditRole): RoleGrants {
 
 const CMDS: readonly string[] = ['ALL', 'SELECT', 'INSERT', 'UPDATE', 'DELETE'];
 
-/** Shared by both transports: rows from TABLES_SQL / POLICIES_SQL to an AuditSnapshot. */
-export function rowsToSnapshot(tableRows: Row[], policyRows: Row[]): AuditSnapshot {
+function rowsToFunctions(rows: Row[]): AuditFunction[] {
+  return rows.map((r) => ({
+    schema: String(r.schema_name),
+    name: String(r.function_name),
+    args: typeof r.args === 'string' ? r.args : '',
+    securityDefiner: bool(r.security_definer),
+    usesAuthUid: bool(r.uses_auth),
+    definition: String(r.body ?? '').replace(/\s+/g, ' ').trim().slice(0, FUNCTION_BODY_CHARS),
+  }));
+}
+
+/** Warn when the function lookup hit its cap, so a missing entry is never mistaken for "not found". */
+function noteFunctionCap(requested: number, got: number): void {
+  if (requested > FUNCTION_CAP || got >= FUNCTION_CAP) {
+    warn(`Function context is capped at ${FUNCTION_CAP}: some functions called by unclassified policies may be missing from the catalog notes.`);
+  }
+}
+
+/**
+ * Shared by both transports: rows from TABLES_SQL / POLICIES_SQL (and optionally FUNCTIONS) to an AuditSnapshot.
+ * `functionRows` undefined means the function catalog was not queried.
+ */
+export function rowsToSnapshot(tableRows: Row[], policyRows: Row[], functionRows?: Row[]): AuditSnapshot {
   const tables = new Map<string, AuditTable>();
   for (const r of tableRows) {
     const schema = String(r.schema_name);
@@ -100,7 +152,16 @@ export function rowsToSnapshot(tableRows: Row[], policyRows: Row[]): AuditSnapsh
     };
     t.policies.push(policy);
   }
-  return { tables: [...tables.values()] };
+  const snapshot: AuditSnapshot = { tables: [...tables.values()] };
+  if (functionRows !== undefined) snapshot.functions = rowsToFunctions(functionRows);
+  return snapshot;
+}
+
+/** Second phase shared by both transports: which functions to look up, given the already-fetched snapshot. */
+function functionsQuery(base: AuditSnapshot): { sql: string; requested: number } | null {
+  const names = unclassifiedFunctionNames(base.tables);
+  const sql = functionsSql(names);
+  return sql === null ? null : { sql, requested: names.length };
 }
 
 // ---------------------------------------------------------------- mode B (pg)
@@ -170,7 +231,12 @@ async function fetchViaDb(opts: DbSourceOptions): Promise<AuditSnapshot> {
       await client.query('BEGIN READ ONLY');
       const tables = await client.query(TABLES_SQL);
       const policies = await client.query(POLICIES_SQL);
-      return rowsToSnapshot(tables.rows, policies.rows);
+      const base = rowsToSnapshot(tables.rows, policies.rows);
+      const fq = functionsQuery(base);
+      if (fq === null) return base;
+      const fns = await client.query(fq.sql);
+      noteFunctionCap(fq.requested, fns.rows.length);
+      return rowsToSnapshot(tables.rows, policies.rows, fns.rows);
     } catch (error: any) {
       if (error instanceof CliError) throw error;
       throw new CliError('AUDIT_QUERY_FAILED', `Catalog query failed: ${error?.message ?? error}`, {
@@ -278,7 +344,12 @@ async function fetchViaApi(o: ApiSourceOptions): Promise<AuditSnapshot> {
   // Sequential on purpose: two requests, well under the rate limit.
   const tables = await apiQuery(o, token, TABLES_SQL);
   const policies = await apiQuery(o, token, POLICIES_SQL);
-  return rowsToSnapshot(tables, policies);
+  const base = rowsToSnapshot(tables, policies);
+  const fq = functionsQuery(base);
+  if (fq === null) return base;
+  const fns = await apiQuery(o, token, fq.sql);
+  noteFunctionCap(fq.requested, fns.length);
+  return rowsToSnapshot(tables, policies, fns);
 }
 
 /** Collect an AuditSnapshot from a live database. Catalog-only, read-only. */

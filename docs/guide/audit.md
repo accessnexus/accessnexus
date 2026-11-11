@@ -23,12 +23,29 @@ The output has two parts.
 | `none` | No access. A table with RLS on and no policy is deny-all. |
 | `own` | Only rows the user owns (for example `user_id = auth.uid()`). |
 | `tenant` | Rows of the organizations the user belongs to. |
+| `filtered` | Every row matching a column filter (`is_active`, `status = 'published'`, `deleted_at IS NULL`). For `anon` it is still an exposure, never "safe". |
 | `all` | Every row. For `anon`, that is the whole table, to anyone with the public key. |
 | `unclassified` | A policy the audit could not understand. Verify it by hand. |
 
 **The holes.** Findings with a severity, such as `RLS_DISABLED`, `ANON_WRITE_ALL`, `ANON_READ_ALL`,
-`AUTHENTICATED_WRITE_ALL`, `FORCE_RLS_MISSING`, `GRANTS_WITHOUT_POLICIES` and `UNCLASSIFIED_POLICY`.
+`AUTHENTICATED_WRITE_ALL`, `FORCE_RLS_MISSING`, `GRANTS_WITHOUT_POLICIES`, `ANON_READ_FILTERED` and `UNCLASSIFIED_POLICY`.
 The command exits `1` when any exposure is critical, so it can gate a deploy.
+
+Findings print worst first (critical, high, medium, review, low, info) under a one-line count by
+severity. A low or info finding that repeats on four or more tables (typically `FORCE_RLS_MISSING`,
+which is `info`: `anon` and `authenticated` are not table owners, so it is not an API exposure) prints
+once with the table names; the `--json` output keeps one entry per table.
+
+Some findings carry a `note` (JSON `note`, a `note:` line in text) with a caution to read before applying the one-line `fix`. Before enabling FORCE for `FORCE_RLS_MISSING`, check the SECURITY DEFINER functions, triggers and views owned by the table owner that read the table: they bypass RLS today and with FORCE may return empty results or fail. Test on a copy or staging first (AccessNexus-generated schemas already account for this). For `GRANTS_WITHOUT_POLICIES`, revoke only if nothing but the service role (backend) needs the grants; verify in the app code.
+ High, critical, medium and
+review findings are always listed one by one. An `UNCLASSIFIED_POLICY` finding shows the SQL
+expression (whitespace collapsed, cut at about 300 characters), the policy roles and the custom
+functions it calls, so you can review it without opening the database. For those functions the audit also
+reads the catalog (`pg_proc`, at most 50 functions, no row data) and adds a line such as
+`app_can_read(): SECURITY DEFINER, uses auth.uid()` or `get_x(): not found in the catalog (extension/built-in?)`,
+plus `functionInfo` (with the first ~300 characters of the body) in `--json`. This is context only: the policy
+stays `unclassified` and reviewing the body is still manual. These details stay in the local output; they
+are never written to `--out` snapshots nor sent as telemetry.
 
 Supabase-managed schemas (`auth`, `storage`, `realtime`, `extensions`, `graphql`, `vault`, `cron`, ...)
 are left out by default so the report shows your own tables; the output and the JSON (`schemas.excluded`)
@@ -124,6 +141,9 @@ of the same repository.
   shapes (`auth.uid()` ownership, membership subqueries, role checks). It does not execute your
   policies, so it can over- or under-estimate. A `role` check, for example, is reported as `all` for
   `authenticated`, an upper bound.
+- **Ownership through a lookup.** `user_id = (SELECT id FROM users WHERE auth_id = auth.uid())` (optionally
+  with simple column filters and `AND user_id IS NOT NULL`) counts as `own`; with `OR`, functions, joins,
+  negation or a membership-looking table it does not (the latter is `tenant`).
 - **Unclassified is never safe.** Anything it does not recognize (negations, unusual functions,
   complex joins) is reported as `unclassified` and as a `review` finding. It fails closed.
 - **A clean audit is not a proof.** It does not test column-level privileges beyond the catalog, nor

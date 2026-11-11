@@ -39,12 +39,33 @@ export interface AuditTable {
   policies: AuditPolicy[];
 }
 
-export interface AuditSnapshot {
-  tables: AuditTable[];
+/** Catalog facts about a custom function an unclassified policy calls. Local only: never in snapshots or telemetry. */
+export interface AuditFunction {
+  schema: string;
+  name: string;
+  /** pg_get_function_identity_arguments, e.g. "p_id uuid". */
+  args: string;
+  securityDefiner: boolean;
+  /** The body mentions auth.uid(), auth.jwt() or current_setting('request.jwt...'). */
+  usesAuthUid: boolean;
+  /** Start of the body (prosrc), whitespace collapsed, about 300 characters. */
+  definition: string;
 }
 
-/** How far a role's access reaches. `unclassified` is a risk, never "safe". */
-export type Scope = 'none' | 'own' | 'tenant' | 'all' | 'unclassified';
+export interface AuditSnapshot {
+  tables: AuditTable[];
+  /**
+   * Functions found for the custom calls of unclassified policies (capped). Absent when the catalog was not
+   * asked (fixtures, older callers): a finding then carries no `functionInfo` rather than a false "not found".
+   */
+  functions?: AuditFunction[];
+}
+
+/**
+ * How far a role's access reaches. `filtered` is every row matching a column
+ * filter (`is_active`, `status = 'published'`). `unclassified` is a risk, never "safe".
+ */
+export type Scope = 'none' | 'own' | 'tenant' | 'filtered' | 'all' | 'unclassified';
 
 export interface RoleAccess {
   read: Scope;
@@ -71,6 +92,29 @@ export interface Finding {
   table: string;
   message: string;
   remediation: string;
+  /** Optional caution to read before applying `remediation` (FORCE_RLS_MISSING, GRANTS_WITHOUT_POLICIES). */
+  note?: string;
+  /** UNCLASSIFIED_POLICY only: the offending SQL, whitespace collapsed, truncated. Local output, never telemetry. */
+  expression?: string;
+  /** UNCLASSIFIED_POLICY only: roles the policy applies to (`public` when none is listed). */
+  roles?: string[];
+  /** UNCLASSIFIED_POLICY only: non-built-in functions the expression calls (bodies are not inspected). */
+  functions?: string[];
+  /**
+   * UNCLASSIFIED_POLICY only: what the catalog says about each called function (read-only context; the
+   * classification stays `unclassified`, reviewing the body is manual). Local output, never snapshots or telemetry.
+   */
+  functionInfo?: FunctionInfo[];
+}
+
+export interface FunctionInfo {
+  name: string;
+  /** false: no such function in public/user schemas (extension or built-in?). */
+  found: boolean;
+  securityDefiner: boolean | null;
+  usesAuthUid: boolean | null;
+  /** Body start, whitespace collapsed, about 300 characters; null when not found. */
+  definition: string | null;
 }
 
 export interface RemediationStep {

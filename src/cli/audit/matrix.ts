@@ -11,9 +11,9 @@ import {
 } from './types.js';
 
 /** Widest access wins when permissive policies are OR-ed; unclassified outranks everything but `all`. */
-const WIDTH: Record<Scope, number> = { none: 0, own: 1, tenant: 2, unclassified: 3, all: 4 };
+const WIDTH: Record<Scope, number> = { none: 0, own: 1, tenant: 2, filtered: 3, unclassified: 4, all: 5 };
 
-/** Ordering of scopes by reach (none < own < tenant < unclassified < all). */
+/** Ordering of scopes by reach (none < own < tenant < filtered < unclassified < all). */
 export function scopeWidth(s: Scope): number {
   return WIDTH[s];
 }
@@ -42,11 +42,19 @@ function appliesToCommand(p: AuditPolicy, cmd: Command): boolean {
   return p.cmd === 'ALL' || p.cmd.toLowerCase() === cmd;
 }
 
-/** The expression that gates `cmd` for a policy (WITH CHECK for writes that add rows). */
-function gatingExpression(p: AuditPolicy, cmd: Command): string | null {
-  if (cmd === 'insert') return p.withCheck ?? (p.cmd === 'ALL' ? p.using : null);
-  if (cmd === 'update') return p.using ?? p.withCheck;
-  return p.using;
+/**
+ * The expressions that gate `cmd` for a policy. INSERT is gated by WITH CHECK; UPDATE by USING (old row)
+ * and WITH CHECK (new row, USING when absent), so its reach is the narrowest of the two.
+ */
+function gatingExpressions(p: AuditPolicy, cmd: Command): Array<string | null> {
+  if (cmd === 'insert') return [p.withCheck ?? (p.cmd === 'ALL' ? p.using : null)];
+  if (cmd === 'update') return p.using !== null && p.withCheck !== null ? [p.using, p.withCheck] : [p.using ?? p.withCheck];
+  return [p.using];
+}
+
+function policyScope(p: AuditPolicy, cmd: Command, role: AuditRole): Scope {
+  const scopes = gatingExpressions(p, cmd).map((e) => scopeFor(classifyExpression(e).kind, role));
+  return scopes.reduce((a, b) => narrowScope(a, b));
 }
 
 function scopeFor(kind: ExprKind, role: AuditRole): Scope {
@@ -57,6 +65,10 @@ function scopeFor(kind: ExprKind, role: AuditRole): Scope {
       return 'all';
     case 'unclassified':
       return 'unclassified';
+    case 'filtered':
+      return 'filtered';
+    case 'authenticated_or_filtered':
+      return role === 'anon' ? 'filtered' : 'all';
     case 'authenticated':
       return role === 'anon' ? 'none' : 'all';
     case 'role':
@@ -78,10 +90,10 @@ export function commandScope(table: AuditTable, role: AuditRole, cmd: Command): 
   if (permissive.length === 0) return 'none'; // RLS on, no policy: deny-all
   let scope: Scope = 'none';
   for (const p of permissive) {
-    scope = widerScope(scope, scopeFor(classifyExpression(gatingExpression(p, cmd)).kind, role));
+    scope = widerScope(scope, policyScope(p, cmd, role));
   }
   for (const p of applicable.filter((x) => !x.permissive)) {
-    scope = narrowScope(scope, scopeFor(classifyExpression(gatingExpression(p, cmd)).kind, role));
+    scope = narrowScope(scope, policyScope(p, cmd, role));
   }
   return scope;
 }
@@ -108,7 +120,9 @@ export function buildMatrixRow(table: AuditTable): MatrixRow {
   const anyUnclassified = AUDIT_ROLES.some((r) => row[r].read === 'unclassified' || row[r].write === 'unclassified');
   if (anyUnclassified) notes.push('unclassified: review');
   if (row.anon.read === 'all') notes.push('readable without login');
+  if (row.anon.read === 'filtered') notes.push('readable without login (column filter)');
   if (row.anon.write === 'all') notes.push('writable without login');
+  if (row.anon.write === 'filtered') notes.push('writable without login (column filter)');
   return row;
 }
 

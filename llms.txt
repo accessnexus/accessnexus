@@ -991,7 +991,15 @@ Colors are disabled when stdout is not a TTY or `NO_COLOR` is set.
   flags together are `INVALID_FLAG_VALUE`. No row data is read, nothing is written. Exit 0 when no
   critical finding, 1 on any critical (`AUDIT_CRITICAL_FINDINGS`; the report is still in the JSON).
   Scopes are heuristic: `unclassified` / `UNCLASSIFIED_POLICY` (severity `review`) means "verify by
-  hand", never "safe". Fix loop: `init --db-url` -> edit schema -> `generate` -> `push` -> `audit`.
+  hand", never "safe". Scope `filtered` = every row matching a column filter (`is_active`,
+  `status = 'published'`); for anon it is `ANON_READ_FILTERED` (medium), never safe; widening order
+  none < own < tenant < filtered < all. `FORCE_RLS_MISSING` is `info` (not an API exposure; its `note` says to check SECURITY DEFINER functions/triggers/views owned by the table owner before enabling FORCE, and to test on staging first). `GRANTS_WITHOUT_POLICIES` notes: revoke only if nothing but the service role needs the grants. Text output
+  groups a low/info finding on >= 4 tables into one entry (JSON keeps one per table) and orders
+  critical, high, medium, review, low, info; `UNCLASSIFIED_POLICY` carries `expression`, `roles`, `functions` and
+  `functionInfo` (catalog context for those functions: `securityDefiner`, `usesAuthUid`, body start; the
+  policy stays unclassified, reviewing the body is manual; local output only, never in `--out` snapshots or
+  telemetry). `col = (SELECT x FROM users WHERE users.auth_id = auth.uid())` is `own` (a membership-looking
+  table stays `tenant`). Fix loop: `init --db-url` -> edit schema -> `generate` -> `push` -> `audit`.
   Mode C (black-box, `--project-url https://<ref>.supabase.co`, NOT the Postgres URL) checks what an
   anonymous visitor can read through the public API: lists tables from the OpenAPI root, then one
   `HEAD ...?select=*&limit=0` with `Prefer: count=exact` per table, so no row value is ever received;
@@ -1082,11 +1090,11 @@ export interface AuditResult {
   summary: { tables: number; findings: number; bySeverity: Record<'critical' | 'high' | 'medium' | 'low' | 'review' | 'info', number> };
   matrix: Array<{
     table: string; // 'public.invoices'
-    anon: { read: 'none' | 'own' | 'tenant' | 'all' | 'unclassified'; write: 'none' | 'own' | 'tenant' | 'all' | 'unclassified' };
-    authenticated: { read: 'none' | 'own' | 'tenant' | 'all' | 'unclassified'; write: 'none' | 'own' | 'tenant' | 'all' | 'unclassified' };
+    anon: { read: 'none' | 'own' | 'tenant' | 'filtered' | 'all' | 'unclassified'; write: 'none' | 'own' | 'tenant' | 'filtered' | 'all' | 'unclassified' };
+    authenticated: { read: 'none' | 'own' | 'tenant' | 'filtered' | 'all' | 'unclassified'; write: 'none' | 'own' | 'tenant' | 'filtered' | 'all' | 'unclassified' };
     notes: string[];
   }>;
-  findings: Array<{ id: string; severity: string; table: string; message: string; remediation: string }>;
+  findings: Array<{ id: string; severity: string; table: string; message: string; remediation: string; note?: string /* caution before applying remediation: FORCE_RLS_MISSING, GRANTS_WITHOUT_POLICIES */; expression?: string /* UNCLASSIFIED_POLICY: SQL, whitespace collapsed, ~300 chars max */; roles?: string[]; functions?: string[] /* custom functions called */; functionInfo?: Array<{ name: string; found: boolean /* false: not in public/user schemas (extension/built-in?) */; securityDefiner: boolean | null; usesAuthUid: boolean | null; definition: string | null /* body start, ~300 chars */ }> /* UNCLASSIFIED_POLICY: read-only pg_proc context, max 50 functions */ }>;
   remediation: { steps: Array<{ step: number; command: string; description: string }>; notes: string[] };
 }
 

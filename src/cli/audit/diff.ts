@@ -24,7 +24,7 @@ export interface AccessSnapshot {
   findings: SnapshotFinding[];
 }
 
-const SCOPES: readonly Scope[] = ['none', 'own', 'tenant', 'all', 'unclassified'];
+const SCOPES: readonly Scope[] = ['none', 'own', 'tenant', 'filtered', 'all', 'unclassified'];
 const SEVERITIES: readonly Severity[] = ['critical', 'high', 'medium', 'low', 'info', 'review'];
 
 const byTable = (a: { table: string }, b: { table: string }): number => (a.table < b.table ? -1 : a.table > b.table ? 1 : 0);
@@ -107,9 +107,10 @@ export interface AccessDiff {
   resolvedFindings: SnapshotFinding[];
 }
 
-/** A table that appears with `all`/`unclassified` reach for any role counts as exposure. */
+/** A table that appears with `all`/`unclassified` reach for any role (or `filtered` for anon) counts as exposure. */
 function isExposed(r: MatrixRow): boolean {
-  return AUDIT_ROLES.some((role) => [r[role].read, r[role].write].some((s) => s === 'all' || s === 'unclassified'));
+  return AUDIT_ROLES.some((role) =>
+    [r[role].read, r[role].write].some((s) => s === 'all' || s === 'unclassified' || (role === 'anon' && s === 'filtered')));
 }
 
 const fkey = (f: SnapshotFinding): string => `${f.table}\u0000${f.id}`;
@@ -180,7 +181,7 @@ export function renderDiffText(d: AccessDiff): string {
     lines.push(`  ${c.change === 'widened' ? '!! WIDENED ' : '   narrowed'} ${c.table} ${c.role} ${c.operation}: ${c.from} -> ${c.to}`);
   }
   for (const t of d.rlsDisabled) lines.push(`  !! RLS turned off: ${t}`);
-  for (const t of d.tablesAdded) lines.push(`  ${t.exposed ? '!!' : '  '} new table: ${t.table}${t.exposed ? ' (exposed: all/unclassified access)' : ''}`);
+  for (const t of d.tablesAdded) lines.push(`  ${t.exposed ? '!!' : '  '} new table: ${t.table}${t.exposed ? ' (exposed: all/unclassified/anon-filtered access)' : ''}`);
   for (const t of d.tablesRemoved) lines.push(`     removed table: ${t}`);
   for (const f of d.newFindings) lines.push(`  ${f.severity === 'critical' ? '!!' : '  '} new finding [${f.severity}] ${f.id} on ${f.table}`);
   for (const f of d.resolvedFindings) lines.push(`     resolved [${f.severity}] ${f.id} on ${f.table}`);

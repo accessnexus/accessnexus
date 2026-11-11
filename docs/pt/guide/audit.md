@@ -23,12 +23,28 @@ A saída tem duas partes.
 | `none` | Sem acesso. Tabela com RLS ligado e sem policy nega tudo. |
 | `own` | Só as linhas do próprio usuário (por exemplo `user_id = auth.uid()`). |
 | `tenant` | Linhas das organizações das quais o usuário faz parte. |
+| `filtered` | Todas as linhas que passam por um filtro de coluna (`is_active`, `status = 'published'`, `deleted_at IS NULL`). Para `anon` continua sendo exposição, nunca "seguro". |
 | `all` | Todas as linhas. Para `anon`, é a tabela inteira para quem tiver a chave pública. |
 | `unclassified` | Uma policy que a auditoria não conseguiu entender. Verifique à mão. |
 
 **Os buracos.** Achados com severidade, como `RLS_DISABLED`, `ANON_WRITE_ALL`, `ANON_READ_ALL`,
-`AUTHENTICATED_WRITE_ALL`, `FORCE_RLS_MISSING`, `GRANTS_WITHOUT_POLICIES` e `UNCLASSIFIED_POLICY`.
+`AUTHENTICATED_WRITE_ALL`, `FORCE_RLS_MISSING`, `GRANTS_WITHOUT_POLICIES`, `ANON_READ_FILTERED` e `UNCLASSIFIED_POLICY`.
 O comando sai com código `1` quando há exposição crítica, então pode barrar um deploy.
+
+Os achados saem do pior para o menor (critical, high, medium, review, low, info) sob uma linha com a
+contagem por severidade. Um achado low ou info que se repete em quatro ou mais tabelas (tipicamente
+`FORCE_RLS_MISSING`, que é `info`: `anon` e `authenticated` não são donos da tabela, então não é
+exposição da API) aparece uma vez, com os nomes das tabelas; o `--json` mantém uma entrada por tabela.
+
+Alguns achados trazem `note` (JSON `note`, linha `note:` no texto) com um aviso a ler antes de aplicar o `fix` de uma linha. Antes de ativar o FORCE em `FORCE_RLS_MISSING`, verifique as funções SECURITY DEFINER, triggers e views do dono da tabela que leem a tabela: hoje elas ignoram o RLS e, com FORCE, podem retornar vazio ou falhar. Teste antes numa cópia ou staging (schemas gerados pelo AccessNexus já levam isso em conta). Em `GRANTS_WITHOUT_POLICIES`, revogue só se nada além do service role (backend) precisar dos grants; confira no código do app.
+
+Achados critical, high, medium e review são sempre listados um a um. Um `UNCLASSIFIED_POLICY` mostra a
+expressão SQL (espaços colapsados, cortada em cerca de 300 caracteres), os roles da policy e as
+funções custom que ela chama. Para essas funções a auditoria também lê o catálogo (`pg_proc`, no máximo 50
+funções, sem dados de linhas) e acrescenta uma linha como `app_can_read(): SECURITY DEFINER, uses auth.uid()`
+ou `get_x(): not found in the catalog (extension/built-in?)`, além de `functionInfo` (com os primeiros ~300
+caracteres do corpo) no `--json`. É só contexto: a policy continua `unclassified` e revisar o corpo segue
+manual. Esses detalhes ficam só na saída local; nunca vão para snapshots `--out` nem para a telemetria.
 
 Os schemas gerenciados pelo Supabase (`auth`, `storage`, `realtime`, `extensions`, `graphql`, `vault`, `cron`, ...)
 ficam de fora por padrão, para o relatório mostrar as suas tabelas; a saída e o JSON (`schemas.excluded`)
@@ -123,6 +139,9 @@ para branches do mesmo repositório.
   os formatos comuns (dono por `auth.uid()`, subconsultas de membership, checagem de role). Ela não
   executa suas policies, então pode superestimar ou subestimar. Uma checagem de `role`, por exemplo,
   aparece como `all` para `authenticated`, um limite superior.
+- **Dono por consulta.** `user_id = (SELECT id FROM users WHERE auth_id = auth.uid())` (com filtros simples
+  de coluna e `AND user_id IS NOT NULL`, se houver) conta como `own`; com `OR`, funções, joins, negação ou
+  tabela com cara de membership não conta (esta última é `tenant`).
 - **Não classificado nunca é seguro.** O que ela não reconhece (negações, funções incomuns, joins
   complexos) vira `unclassified` e um achado `review`. Ela falha fechada.
 - **Auditoria limpa não é prova.** Ela não testa privilégios por coluna além do catálogo, nem a

@@ -21,6 +21,11 @@ CREATE TABLE ${S}.t_owner (id int, user_id uuid);
 CREATE TABLE ${S}.t_tenant (id int, tenant_id uuid);
 CREATE TABLE ${S}.t_nopolicy (id int);
 CREATE TABLE ${S}.t_noforce (id int, user_id uuid);
+CREATE TABLE ${S}.customers (id uuid PRIMARY KEY, auth_id uuid);
+CREATE TABLE ${S}.orders (id int, customer_id uuid);
+CREATE TABLE ${S}.t_fn (id int, customer_id uuid);
+CREATE FUNCTION ${S}.can_read_order(p_id int) RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, ${S}
+  AS $fn$ SELECT EXISTS (SELECT 1 FROM ${S}.orders o JOIN ${S}.customers c ON c.id = o.customer_id WHERE o.id = p_id AND c.auth_id = auth.uid()) $fn$;
 
 -- RLS off + anon full grant
 GRANT ALL ON ${S}.t_open TO anon, authenticated;
@@ -58,6 +63,24 @@ ALTER TABLE ${S}.t_noforce ENABLE ROW LEVEL SECURITY;
 GRANT ALL ON ${S}.t_noforce TO authenticated;
 CREATE POLICY own_all ON ${S}.t_noforce FOR ALL TO authenticated
   USING (user_id = (SELECT auth.uid())) WITH CHECK (user_id = (SELECT auth.uid()));
+
+-- scalar subquery ownership (real pg_get_expr output), granted TO public
+ALTER TABLE ${S}.orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ${S}.orders FORCE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT, UPDATE ON ${S}.orders TO anon, authenticated;
+CREATE POLICY orders_sel ON ${S}.orders FOR SELECT TO public
+  USING (customer_id IS NOT NULL AND customer_id = (SELECT c.id FROM ${S}.customers c WHERE c.auth_id = auth.uid()));
+CREATE POLICY orders_upd ON ${S}.orders FOR UPDATE TO public
+  USING (customer_id = (SELECT c.id FROM ${S}.customers c WHERE c.auth_id = auth.uid()))
+  WITH CHECK (customer_id = (SELECT c.id FROM ${S}.customers c WHERE c.auth_id = auth.uid()));
+CREATE POLICY orders_ins ON ${S}.orders FOR INSERT TO public
+  WITH CHECK (customer_id IS NOT NULL AND customer_id = (SELECT c.id FROM ${S}.customers c WHERE c.auth_id = auth.uid()));
+
+-- function-backed policy: stays unclassified, with catalog context
+ALTER TABLE ${S}.t_fn ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ${S}.t_fn FORCE ROW LEVEL SECURITY;
+GRANT SELECT ON ${S}.t_fn TO authenticated;
+CREATE POLICY fn_sel ON ${S}.t_fn FOR SELECT TO authenticated USING (${S}.can_read_order(id) AND pg_catalog.pg_get_userbyid(id) IS NOT NULL);
 `;
 
 describe.skipIf(!DB_URL)('audit mode B (real Postgres)', () => {
@@ -116,7 +139,7 @@ describe.skipIf(!DB_URL)('audit mode B (real Postgres)', () => {
     };
 
     const snapshot = await fetchSnapshot({ mode: 'db', dbUrl: DB_URL!, createClient });
-    const mine = { tables: snapshot.tables.filter((t) => t.schema === S) };
+    const mine = { tables: snapshot.tables.filter((t) => t.schema === S), functions: snapshot.functions };
     const byName = (n: string): AuditTable => mine.tables.find((t) => t.name === n)!;
 
     // read-only transaction, catalog reads only
@@ -128,7 +151,7 @@ describe.skipIf(!DB_URL)('audit mode B (real Postgres)', () => {
     expect((await admin.query(`SELECT to_regclass('${S}.must_not_exist') AS r`)).rows[0].r).toBeNull();
 
     // snapshot facts straight from the catalog
-    expect(mine.tables.map((t) => t.name).sort()).toEqual(['members', 't_anon_true', 't_noforce', 't_nopolicy', 't_open', 't_owner', 't_tenant']);
+    expect(mine.tables.map((t) => t.name).sort()).toEqual(['customers', 'members', 'orders', 't_anon_true', 't_fn', 't_noforce', 't_nopolicy', 't_open', 't_owner', 't_tenant']);
     expect(byName('t_open')).toMatchObject({ rlsEnabled: false, grants: { anon: { select: true, insert: true, update: true, delete: true } } });
     expect(byName('t_noforce')).toMatchObject({ rlsEnabled: true, rlsForced: false });
     expect(byName('t_owner')).toMatchObject({ rlsEnabled: true, rlsForced: true, grants: { anon: { select: false } } });
@@ -143,6 +166,8 @@ describe.skipIf(!DB_URL)('audit mode B (real Postgres)', () => {
     expect(row('t_owner').anon).toMatchObject({ read: 'none', write: 'none' });
     expect(row('t_owner').authenticated).toMatchObject({ read: 'own', write: 'own' });
     expect(row('t_tenant').authenticated).toMatchObject({ read: 'tenant', write: 'tenant' });
+    expect(row('orders')).toMatchObject({ anon: { read: 'none', write: 'none' }, authenticated: { read: 'own', write: 'own' } });
+    expect(row('t_fn').authenticated.read).toBe('unclassified');
     expect(row('t_nopolicy').authenticated).toMatchObject({ read: 'none', write: 'none' });
 
     // findings
@@ -152,6 +177,15 @@ describe.skipIf(!DB_URL)('audit mode B (real Postgres)', () => {
     expect(forTable('t_anon_true').some((f) => f.severity === 'high')).toBe(true);
     expect(forTable('t_owner').filter((f) => f.severity === 'critical' || f.severity === 'high')).toEqual([]);
     expect(forTable('t_tenant').filter((f) => f.severity === 'critical' || f.severity === 'high')).toEqual([]);
+    expect(forTable('orders').filter((f) => f.id === 'UNCLASSIFIED_POLICY')).toEqual([]);
+    // function context comes from the real pg_proc, read-only, and does not change the classification
+    expect(seen.filter((q) => q === 'SELECT').length).toBe(3);
+    const fnFinding = forTable('t_fn').find((f) => f.id === 'UNCLASSIFIED_POLICY')!;
+    expect(fnFinding.severity).toBe('review');
+    expect(fnFinding.functionInfo).toHaveLength(2);
+    expect(fnFinding.functionInfo![0]).toMatchObject({ found: true, securityDefiner: true, usesAuthUid: true });
+    expect(fnFinding.functionInfo![0]!.definition).toContain('auth.uid()');
+    expect(fnFinding.functionInfo![1]).toMatchObject({ name: 'pg_get_userbyid', found: false });
     expect(forTable('t_nopolicy').length).toBeGreaterThan(0);
     expect(forTable('t_noforce').length).toBeGreaterThan(0);
   });

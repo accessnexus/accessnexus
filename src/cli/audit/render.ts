@@ -1,7 +1,8 @@
-import { findHoles, SEVERITY_ORDER } from './findings.js';
+import { describeFunction, findHoles, SEVERITY_ORDER } from './findings.js';
 import { buildMatrix } from './matrix.js';
 import type {
   AgentRemediation,
+  Finding,
   AuditJson,
   AuditReport,
   AuditSnapshot,
@@ -70,12 +71,67 @@ function cell(a: RoleAccess): string {
   return parts.join('  ');
 }
 
+const FORCE_NOTE = 'FORCE RLS off';
+/** Same low/info finding on at least this many tables prints once, with the table names. */
+export const GROUP_THRESHOLD = 4;
+const GROUPABLE: readonly Severity[] = ['low', 'info'];
+const WRAP = 88;
+
 function row(r: MatrixRow): string[] {
   const noRls = r.notes.includes('RLS off');
   const mark = r.anon.read === 'all' || r.anon.write === 'all' || noRls ? '✗ ' : '';
   const base = cell(r.anon);
   const anon = r.anonProbe === undefined ? base : base === '—' ? r.anonProbe : `${base} (probed: ${r.anonProbe})`;
-  return [r.table, anon, cell(r.authenticated), (mark || (r.anonExposed ? '✗ ' : '')) + r.notes.join('; ')];
+  // "FORCE RLS off" is info-level and repeats on most tables: summarised once in the footer instead.
+  const notes = r.notes.filter((n) => n !== FORCE_NOTE);
+  return [r.table, anon, cell(r.authenticated), (mark || (r.anonExposed ? '✗ ' : '')) + notes.join('; ')];
+}
+
+function wrapList(items: string[], indent: string): string[] {
+  const lines: string[] = [];
+  let cur = '';
+  items.forEach((item, i) => {
+    const piece = i < items.length - 1 ? `${item}, ` : item;
+    if (cur !== '' && indent.length + cur.length + piece.length > WRAP) {
+      lines.push(indent + cur.trimEnd());
+      cur = '';
+    }
+    cur += piece;
+  });
+  if (cur !== '') lines.push(indent + cur.trimEnd());
+  return lines;
+}
+
+function renderFindings(findings: Finding[]): string[] {
+  const counts = SEVERITY_ORDER.map((s) => [s, findings.filter((f) => f.severity === s).length] as const).filter(([, n]) => n > 0);
+  const lines = [`Findings (${findings.length}): ${counts.map(([s, n]) => `${n} ${s}`).join(', ')}`];
+  const groups = new Map<string, Finding[]>();
+  for (const f of findings) {
+    if (GROUPABLE.includes(f.severity)) {
+      const key = `${f.severity}\u0000${f.id}`;
+      groups.set(key, [...(groups.get(key) ?? []), f]);
+    }
+  }
+  const printed = new Set<string>();
+  // findings are already sorted by severity (SEVERITY_ORDER), then table, then id.
+  for (const f of findings) {
+    const key = `${f.severity}\u0000${f.id}`;
+    const group = groups.get(key);
+    if (group && group.length >= GROUP_THRESHOLD) {
+      if (printed.has(key)) continue;
+      printed.add(key);
+      lines.push(`  [${f.severity}] ${f.id} (${group.length} tables)`, `      ${f.message}`, `      fix: ${f.remediation}`, ...(f.note ? [`      note: ${f.note}`] : []), '      tables:');
+      lines.push(...wrapList(group.map((g) => g.table), '        '));
+      continue;
+    }
+    lines.push(`  [${f.severity}] ${f.table}  ${f.id}`, `      ${f.message}`);
+    if (f.functionInfo && f.functionInfo.length > 0) {
+      lines.push(`      catalog: ${f.functionInfo.map(describeFunction).join('; ')}. Still unclassified: reviewing the body is manual.`);
+    }
+    lines.push(`      fix: ${f.remediation}`);
+    if (f.note) lines.push(`      note: ${f.note}`);
+  }
+  return lines;
 }
 
 export function renderText(report: AuditReport): string {
@@ -88,10 +144,11 @@ export function renderText(report: AuditReport): string {
   if (report.findings.length === 0) {
     lines.push('No findings.');
   } else {
-    lines.push(`Findings (${report.findings.length}):`);
-    for (const f of report.findings) {
-      lines.push(`  [${f.severity}] ${f.table}  ${f.id}`, `      ${f.message}`, `      fix: ${f.remediation}`);
-    }
+    lines.push(...renderFindings(report.findings));
+  }
+  const noForce = report.matrix.filter((m) => m.notes.includes(FORCE_NOTE)).length;
+  if (noForce > 0) {
+    lines.push('', `FORCE RLS is off on ${noForce} table${noForce === 1 ? '' : 's'} (info: the table owner bypasses RLS; anon and authenticated do not).`);
   }
   if (report.schemas.excluded.length > 0) {
     lines.push('', `Excluded system schemas: ${report.schemas.excluded.join(', ')} (use --include-system-schemas to audit them).`);

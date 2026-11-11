@@ -44,7 +44,7 @@ describe('classifyExpression', () => {
     expect(kind('weird_fn(x) AND other_fn(y)')).toBe('unclassified');
   });
   it('does not split on keywords inside quotes or parentheses', () => {
-    expect(kind("(name = 'a or b')")).toBe('unclassified');
+    expect(kind("(name = 'a or b')")).toBe('filtered'); // one comparison, not split on the quoted or
     expect(kind('(x = 1 OR true) AND auth.uid() IS NOT NULL')).toBe('authenticated');
   });
   it('never classifies negated expressions as a known scope', () => {
@@ -80,5 +80,37 @@ describe('classifyExpression: pg_policies shapes from a real project', () => {
     expect(kind('(( SELECT auth.uid() AS uid) IS NOT NULL) AND (created_by = ( SELECT auth.uid() AS uid))')).toBe('owner');
     expect(kind('(NOT (created_by = ( SELECT auth.uid() AS uid)))')).toBe('unclassified');
     expect(kind('(weird_fn(x) OR true)')).toBe('public');
+  });
+});
+
+describe('classifyExpression: scalar subquery equality to the caller id', () => {
+  const sub = '( SELECT customers.id FROM customers WHERE (customers.auth_id = auth.uid()))';
+  it('column = (SELECT id FROM profile WHERE auth_id = auth.uid()) is owner', () => {
+    expect(kind(`(customer_id = ${sub})`)).toBe('owner');
+    expect(kind(`(customer_id IS NOT NULL) AND (customer_id = ${sub})`)).toBe('owner');
+    expect(kind(`((customer_id IS NOT NULL) AND (customer_id = ${sub}))`)).toBe('owner');
+    expect(kind('(customer_id = ( SELECT customers.id FROM customers WHERE ((customers.auth_id = ( SELECT auth.uid() AS uid)) AND (customers.active = true))))')).toBe('owner');
+    expect(kind("(customer_id = ( SELECT c.id FROM customers c WHERE ((c.status)::text = 'active'::text) AND (c.auth_id = auth.uid())))")).toBe('owner');
+  });
+  it('a membership-looking table or column stays tenant', () => {
+    expect(kind('(account_id = ( SELECT account_members.account_id FROM account_members WHERE (account_members.user_id = auth.uid())))')).toBe('tenant');
+    expect(kind('(account_id = ( SELECT customers.account_id FROM customers WHERE (customers.auth_id = auth.uid())))')).toBe('tenant');
+  });
+  it.each([
+    ['OR with true', '(customer_id = ( SELECT customers.id FROM customers WHERE ((customers.auth_id = auth.uid()) OR true)))'],
+    ['OR with another column', '(customer_id = ( SELECT customers.id FROM customers WHERE ((customers.auth_id = auth.uid()) OR (customers.is_admin = true))))'],
+    ['unknown function in WHERE', '(customer_id = ( SELECT customers.id FROM customers WHERE ((customers.auth_id = auth.uid()) AND is_vip(customers.id))))'],
+    ['two tables', '(customer_id = ( SELECT customers.id FROM customers, orders WHERE (customers.auth_id = auth.uid())))'],
+    ['join', '(customer_id = ( SELECT customers.id FROM customers JOIN orders ON (orders.customer_id = customers.id) WHERE (customers.auth_id = auth.uid())))'],
+    ['NOT', '(customer_id = ( SELECT customers.id FROM customers WHERE (NOT (customers.auth_id = auth.uid()))))'],
+    ['inequality', '(customer_id = ( SELECT customers.id FROM customers WHERE (customers.auth_id <> auth.uid())))'],
+    ['no auth.uid() equality', "(customer_id = ( SELECT customers.id FROM customers WHERE (customers.status = 'active'::text)))"],
+    ['two uid equalities', '(customer_id = ( SELECT customers.id FROM customers WHERE ((customers.auth_id = auth.uid()) AND (customers.created_by = auth.uid()))))'],
+    ['nested subquery', '(customer_id = ( SELECT customers.id FROM customers WHERE (customers.auth_id = ( SELECT other.id FROM other))))'],
+    ['no WHERE', '(customer_id = ( SELECT customers.id FROM customers))'],
+    ['subquery plus extra term', '(customer_id = ( SELECT customers.id FROM customers WHERE (customers.auth_id = auth.uid())) + 1)'],
+  ])('%s stays unclassified', (_n, e) => expect(kind(e)).toBe('unclassified'));
+  it('an OR branch that is always true makes the whole policy public', () => {
+    expect(kind(`((customer_id = ${sub}) OR true)`)).toBe('public');
   });
 });
