@@ -34,6 +34,7 @@ function sidebar(prefix: string, t: Record<string, string>) {
       text: t.operating,
       items: [
         { text: t.cli, link: g("cli") },
+        { text: t.audit, link: g("audit") },
         { text: t.security, link: g("security") },
         { text: t.existingProject, link: g("existing-project") },
         { text: t.cookbook, link: g("cookbook") },
@@ -81,6 +82,7 @@ const EN = {
   seed: "Seed",
   operating: "In practice",
   cli: "CLI",
+  audit: "Is your Supabase leaking?",
   security: "Security model",
   existingProject: "Existing projects",
   cookbook: "Examples",
@@ -109,6 +111,7 @@ const PT = {
   seed: "Seed",
   operating: "Na prática",
   cli: "CLI",
+  audit: "Seu Supabase está vazando?",
   security: "Modelo de segurança",
   existingProject: "Projetos existentes",
   cookbook: "Exemplos",
@@ -127,7 +130,7 @@ export default defineConfig({
   lastUpdated: true,
   ignoreDeadLinks: false,
   // Private notes kept locally next to the docs are never part of the site.
-  srcExclude: ["STRATEGY.md", "FIREBASE_PLAN.md", "supabase-postgres-best-practices/**"],
+  srcExclude: ["STRATEGY.md", "FIREBASE_PLAN.md", "drafts/**", "supabase-postgres-best-practices/**"],
 
   head: [
     ["link", { rel: "icon", type: "image/svg+xml", href: "/accessnexus/favicon.svg" }],

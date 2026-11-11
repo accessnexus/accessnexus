@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { SupabaseAdapter } from '../../adapters/supabase/adapter.js';
 import { CliError, isJsonMode, log } from '../output.js';
+import { recordInitAfterAudit } from '../telemetry.js';
 import { writeAgentInstructions } from './agents.js';
 import { detectFramework, detectPackageManager, type DetectionResult } from './detect.js';
 import { introspectDatabase, type IntrospectedTable } from './introspect.js';
@@ -455,6 +456,9 @@ export async function runInit(options: InitOptions): Promise<Record<string, unkn
   nextSteps.forEach((step, i) => log(`  ${i + 1}. ${step}`));
   if (agents) log(`\n  ${c.dim('AI agents: instructions written to AGENTS.md (reference: node_modules/accessnexus/llms.txt)')}`);
   log('');
+
+  // Opt-in measurement: only when telemetry is on and an `audit` ran recently on this machine.
+  await recordInitAfterAudit();
 
   return {
     status: 'initialized',

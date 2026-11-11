@@ -1,0 +1,5 @@
+project_id = "accessnexus-telemetry-collector"
+
+[functions.collect]
+# The CLI sends no JWT; the function validates input itself.
+verify_jwt = false

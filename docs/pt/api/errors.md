@@ -113,6 +113,22 @@ Com `push --seed`, qualquer erro de seed mantém o próprio código, a mensagem 
 | `INIT_NEEDS_INPUT` | Uma pergunta ficou sem resposta no modo não interativo. | Passe a flag indicada no hint. |
 | `INIT_DETECT_FAILED` | Não foi possível detectar o projeto (geralmente falta o `package.json`). | Rode na raiz do projeto, `npm init -y`, ou `init --yes` (cria um `package.json` mínimo). |
 
+### Audit
+
+| Código | Comando | Significado | Correção |
+| --- | --- | --- | --- |
+| `AUDIT_SOURCE_MISSING` | `audit` | Sem `--project-ref` com `SUPABASE_ACCESS_TOKEN` e sem URL de banco. | Defina o token e passe `--project-ref`, ou passe `--db-url`. |
+| `AUDIT_CRITICAL_FINDINGS` | `audit` | Ao menos uma exposição crítica (exit `1`). O relatório continua no `--json`. | Siga o `remediation`: `init --db-url`, corrija as policies, `generate`, `push`, audite de novo. |
+| `AUDIT_QUERY_FAILED` | `audit` | Uma consulta de catálogo falhou. | Use um role que leia `pg_catalog`. |
+| `AUDIT_API_TOKEN_MISSING`, `AUDIT_API_UNAUTHORIZED`, `AUDIT_API_FORBIDDEN`, `AUDIT_API_NOT_FOUND` | `audit --project-ref` | Token ausente, ou a Management API o recusou ou não achou o projeto. | Crie um token com escopo, confira o ref, ou use `--db-url`. |
+| `AUDIT_API_RATE_LIMITED`, `AUDIT_API_UNREACHABLE`, `AUDIT_API_BAD_RESPONSE`, `AUDIT_API_ERROR` | `audit --project-ref` | Limite de taxa (cerca de 120 req/min), falha de rede ou resposta inesperada (endpoint beta). | Tente de novo, ou use `--db-url`. |
+| `AUDIT_OWNERSHIP_REQUIRED`, `AUDIT_ANON_KEY_MISSING`, `AUDIT_ANON_KEY_INVALID` | `audit --project-url` | Modo C sem `--i-own-this`, sem a chave anon (`ACCESSNEXUS_ANON_KEY`), ou com chave service-role. | Confirme que o projeto é seu e passe a chave anon/publishable. |
+| `AUDIT_BLACKBOX_NO_SCHEMA`, `AUDIT_BLACKBOX_UNREACHABLE`, `AUDIT_BLACKBOX_TIMEOUT`, `AUDIT_BLACKBOX_BAD_RESPONSE` | `audit --project-url` | O anon não lê a raiz OpenAPI, o projeto está inacessível, uma requisição estourou o tempo ou a resposta foi inesperada. | Passe `--tables a,b`, confira a URL, aumente `--request-timeout`. |
+| `AUDIT_OUT_WRITE_FAILED` | `audit --out` | Não foi possível gravar o arquivo de snapshot. | Verifique se o diretório existe e é gravável. |
+| `AUDIT_ACCESS_WIDENED` | `audit diff` | O acesso foi ampliado, o RLS desligado, uma tabela nova exposta ou surgiu um achado crítico novo (exit `1`; o relatório está no JSON). | Revise `scopeChanges` e `newFindings`, ou use `--allow-widening` se for intencional. |
+| `AUDIT_SNAPSHOT_INVALID` | `audit diff` | Uma entrada ilegível, que não é JSON ou não é um snapshot de `audit --out` de um `formatVersion` suportado. | Crie com `accessnexus audit --out <file>`. |
+| `TELEMETRY_STATE_WRITE_FAILED` | `telemetry` | Não foi possível gravar o arquivo de estado da telemetria no diretório de configuração do usuário. | Verifique as permissões, ou aponte `ACCESSNEXUS_CONFIG_DIR` para um diretório gravável. |
+
 ### Interno {#internal}
 
 | Código | Exit | Significado | Correção |

@@ -19,6 +19,10 @@ npx accessnexus push              # 5. apply it
 
 `init` also adds an npm script, `"accessnexus": "accessnexus generate"`, so `npm run accessnexus` regenerates.
 
+## audit
+
+`npx accessnexus audit` shows, for a live Supabase database, what `anon` and `authenticated` can read and write on each table, and the holes it finds. It needs no schema file and is read-only (catalog queries only, no row data). Pass `--project-ref <ref>` with `SUPABASE_ACCESS_TOKEN` (no database password), or `--db-url`. It exits `1` when any exposure is critical. Scopes are heuristic: what it cannot classify is reported as `review`, never as safe. Walkthrough: [Is your Supabase leaking?](/guide/audit). Reference: [audit](/api/cli#audit).
+
 ## Behavior shared by every command
 
 | Behavior | Details |

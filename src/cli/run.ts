@@ -29,6 +29,8 @@ import {
   type OutputScope,
 } from './diff.js';
 import { runInit } from './init/index.js';
+import { runAudit, runAuditDiff } from './audit/run.js';
+import { runTelemetry } from './telemetry-command.js';
 import { findDestructiveStatements, findNotNullColumnAdds, type DestructiveStatement } from './destructive.js';
 import { TEST_DB_STANDINS_SQL } from '../testing/index.js';
 import { discardLastMigration, lastSnapshotMigration, resolveVersionedMigrations, schemaMatchesSnapshot } from './migrations.js';
@@ -66,7 +68,7 @@ const DEFAULT_SCHEMA_PATH = './accessnexus.schema.ts';
 const DEFAULT_SEED_PATH = './accessnexus.seed.ts';
 const CONFIG_FILES = ['accessnexus.config.ts', 'accessnexus.config.js', 'accessnexus.config.mjs'];
 
-type CommandName = 'init' | 'generate' | 'diff' | 'push' | 'seed' | 'validate' | 'migration' | 'test-db';
+type CommandName = 'init' | 'generate' | 'diff' | 'push' | 'seed' | 'validate' | 'migration' | 'test-db' | 'audit' | 'telemetry';
 type CommandResult = Record<string, unknown>;
 
 const SCHEMA_FLAG = { kind: 'string', value: '<path>', description: 'Schema file (default: config.schema or ./accessnexus.schema.ts)' } as const;
@@ -176,6 +178,30 @@ export const COMMANDS: Readonly<Record<CommandName, { summary: string; flags: Fl
     },
     examples: ['npx accessnexus migration discard --json', 'npx accessnexus migration amend --target staging --json', 'npx accessnexus migration data backfill_task_org --json'],
   },
+  audit: {
+    summary: 'Read-only access audit of a live Supabase database: who can read/write each table, and the holes (no schema file needed)',
+    flags: {
+      'db-url': { kind: 'string', value: '<url>', description: 'Mode B: Postgres URL (fallback: ACCESSNEXUS_DB_URL, SUPABASE_DB_URL, DATABASE_URL); use a read-only role' },
+      url: { kind: 'string', value: '<url>', description: 'Alias of --db-url' },
+      'project-ref': { kind: 'string', value: '<ref>', description: 'Mode A: Supabase project ref; reads through the Management API with SUPABASE_ACCESS_TOKEN (no database password)' },
+      'project-url': { kind: 'string', value: '<url>', description: 'Mode C (black-box): public project URL (https://<ref>.supabase.co); probes what an anonymous visitor can read through the API (row counts and column names only, never values). Not the Postgres URL (that is --url/--db-url)' },
+      'anon-key': { kind: 'string', value: '<key>', description: 'Mode C: anon/publishable key (prefer env ACCESSNEXUS_ANON_KEY; service-role keys are refused)' },
+      'i-own-this': { kind: 'boolean', description: 'Mode C: confirm the project is yours (required)' },
+      tables: { kind: 'string', value: '<a,b>', description: 'Mode C: probe these tables when the OpenAPI root is not readable by anon' },
+      rate: { kind: 'string', value: '<n>', description: 'Mode C: max requests per second (default 5, max 20)' },
+      'request-timeout': { kind: 'string', value: '<ms>', description: 'Mode C: per-request timeout (default 10000)' },
+      'max-requests': { kind: 'string', value: '<n>', description: 'Mode C: request cap (default 300)' },
+      out: { kind: 'string', value: '<file>', description: 'Also write the access snapshot (versioned JSON, stable order) to this file' },
+      'include-system-schemas': { kind: 'boolean', description: 'Also audit Supabase-managed schemas (auth, storage, realtime, extensions, graphql, vault, cron, ...); excluded by default, and the JSON result lists them under schemas.excluded' },
+      'allow-widening': { kind: 'boolean', description: 'With `audit diff <base.json> <head.json>`: do not fail when access was widened or a new critical finding appeared' },
+    },
+    examples: ['npx accessnexus audit --out access.json', 'npx accessnexus audit diff base.json head.json --json', 'npx accessnexus audit', 'npx accessnexus audit --json', 'npx accessnexus audit --project-ref abcdefghijklmnopqrst --json'],
+  },
+  telemetry: {
+    summary: 'telemetry on | off | status: opt-in anonymous usage measurement for audit (off by default; honors DO_NOT_TRACK)',
+    flags: {},
+    examples: ['npx accessnexus telemetry status --json', 'npx accessnexus telemetry on', 'npx accessnexus telemetry off'],
+  },
   'test-db': {
     summary: 'test-db up | down: a disposable local Supabase Postgres (Docker) ready for RLS tests',
     flags: {
@@ -242,6 +268,16 @@ export async function runCli(argv: readonly string[]): Promise<number> {
         rest = rest.slice(1);
       }
     }
+    let telemetryAction: string | undefined;
+    if (name === 'telemetry' && rest[0] !== undefined && !rest[0].startsWith('-')) {
+      telemetryAction = rest[0];
+      rest = rest.slice(1);
+    }
+    let auditDiff: { base?: string; head?: string } | null = null;
+    if (name === 'audit' && rest[0] === 'diff') {
+      auditDiff = { base: rest[1]?.startsWith('-') ? undefined : rest[1], head: rest[2]?.startsWith('-') ? undefined : rest[2] };
+      rest = rest.slice(1 + [auditDiff.base, auditDiff.head].filter((x) => x !== undefined).length);
+    }
     let migrationSub: { sub: 'discard' | 'amend' | 'data'; name?: string } | null = null;
     if (name === 'migration') {
       const sub = rest[0];
@@ -266,6 +302,8 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     const flags = parseFlags(rest, COMMANDS[name].flags, name);
     if (migrationSub) Object.assign(flags, { _migration: migrationSub });
     if (testDbAction) Object.assign(flags, { _action: testDbAction });
+    if (auditDiff) Object.assign(flags, { _auditDiff: auditDiff });
+    if (name === 'telemetry') Object.assign(flags, { _telemetry: telemetryAction ?? '' });
     configureUi({ json: flags.json === true, verbose: flags.verbose === true });
     if (flags.help === true) {
       if (isJsonMode()) emitJson(helpJson(name));
@@ -314,6 +352,26 @@ async function dispatch(name: CommandName, flags: ParsedFlags): Promise<CommandR
       return runSeed(flags);
     case 'test-db':
       return runTestDb(flags);
+    case 'telemetry':
+      return runTelemetry(String(flags._telemetry ?? ''));
+    case 'audit': {
+      const d = flags._auditDiff as unknown as { base?: string; head?: string } | undefined;
+      if (d) return runAuditDiff({ ...d, 'allow-widening': flags['allow-widening'] === true });
+      return runAudit({
+        out: flags.out as string | undefined,
+        'include-system-schemas': flags['include-system-schemas'] === true ? true : undefined,
+        url: flags.url as string | undefined,
+        'db-url': flags['db-url'] as string | undefined,
+        'project-ref': flags['project-ref'] as string | undefined,
+        'project-url': flags['project-url'] as string | undefined,
+        'anon-key': flags['anon-key'] as string | undefined,
+        'i-own-this': flags['i-own-this'] === true ? true : undefined,
+        tables: flags.tables as string | undefined,
+        rate: flags.rate as string | undefined,
+        'request-timeout': flags['request-timeout'] as string | undefined,
+        'max-requests': flags['max-requests'] as string | undefined,
+      }, { telemetry: { version: packageVersion() } });
+    }
     case 'migration': {
       const sub = (flags._migration as unknown as { sub: string } | undefined)?.sub;
       if (sub === 'data') return runMigrationData(flags);

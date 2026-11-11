@@ -983,6 +983,61 @@ Colors are disabled when stdout is not a TTY or `NO_COLOR` is set.
   `auth.users.email_confirmed_at`, `realtime.messages`); `up --push` also pushes the schema.
   Waits until connections are stable (the image restarts Postgres after its init). Prints the
   URL. `DOCKER_NOT_FOUND`, `TEST_DB_PORT_IN_USE` (pick another `--port`), `TEST_DB_START_FAILED`.
+- `audit` — read-only access audit of a LIVE database; needs no schema file. Prints who can
+  read/write each table (`anon`, `authenticated`) and the holes. Source: `--project-ref <ref>` with
+  `SUPABASE_ACCESS_TOKEN` (mode A, Management API read-only endpoint, no DB password; also
+  `SUPABASE_PROJECT_REF` env) or `--db-url` / `--url` (mode B, read-only transaction, catalog
+  only; also `ACCESSNEXUS_DB_URL`, `SUPABASE_DB_URL`, `DATABASE_URL`). Flags win over env; both
+  flags together are `INVALID_FLAG_VALUE`. No row data is read, nothing is written. Exit 0 when no
+  critical finding, 1 on any critical (`AUDIT_CRITICAL_FINDINGS`; the report is still in the JSON).
+  Scopes are heuristic: `unclassified` / `UNCLASSIFIED_POLICY` (severity `review`) means "verify by
+  hand", never "safe". Fix loop: `init --db-url` -> edit schema -> `generate` -> `push` -> `audit`.
+  Mode C (black-box, `--project-url https://<ref>.supabase.co`, NOT the Postgres URL) checks what an
+  anonymous visitor can read through the public API: lists tables from the OpenAPI root, then one
+  `HEAD ...?select=*&limit=0` with `Prefer: count=exact` per table, so no row value is ever received;
+  only the row count and column names are kept (`blackbox.exposed[]: { table, rows, columns }`).
+  Required: `--i-own-this` (else `AUDIT_OWNERSHIP_REQUIRED`) and the anon key in `ACCESSNEXUS_ANON_KEY`
+  or `--anon-key` (`AUDIT_ANON_KEY_MISSING`; service-role/`sb_secret_` keys are refused with
+  `AUDIT_ANON_KEY_INVALID`; the key is never printed). Limits: `--rate <n>` req/s (default 5, max 20),
+  `--request-timeout <ms>` (10000), `--max-requests <n>` (300, rest counted in `blackbox.skipped`).
+  `--tables a,b` probes named tables when anon cannot read the OpenAPI root (`AUDIT_BLACKBOX_NO_SCHEMA`).
+  Alone it is black-box only (`source: { mode: 'blackbox', host }`); with an explicit `--db-url` /
+  `--url` / `--project-ref` it is merged into that audit. Each readable table becomes finding
+  `EXPOSED_TO_VISITOR` (verified: `high` when a visitor sees rows, `medium` when the count is unknown; HTTP 200 with count 0 is NOT a finding, the anon matrix cell reads "none visible (0 rows; table may be empty)" and is never a proof of safety; 401/403/404 mean denied). Matrix rows get `anonProbe` / `anonExposed`; `blackbox.tables[]: { table, status: 'visible'|'none_visible'|'denied'|'error', rows }` lists every probe;
+  `--out` snapshots stay catalog-only. Other codes: `AUDIT_BLACKBOX_UNREACHABLE`, `AUDIT_BLACKBOX_TIMEOUT`,
+  `AUDIT_BLACKBOX_BAD_RESPONSE`. Black-box flags without `--project-url` are `INVALID_FLAG_VALUE`.
+  Supabase-managed schemas (`auth`, `storage`, `realtime`, `extensions`, `graphql`, `graphql_public`, `vault`,
+  `pgsodium`, `cron`, `net`, `supabase_*`, ...) are left out of the matrix and findings by default;
+  `--include-system-schemas` audits them too. The JSON `schemas: { includeSystemSchemas, excluded: string[] }`
+  lists what was left out, so the cut is never silent.
+  `--out <file>` also writes a versioned access snapshot (`format: 'accessnexus-audit-snapshot'`,
+  `formatVersion: 1`, sorted, no timestamp, no row data, no connection details), even when the audit
+  exits 1; the JSON gets `snapshot: { path, formatVersion }`. `audit diff <base.json> <head.json>`
+  compares two snapshots offline (no database): per table x role x read/write scope widened or
+  narrowed, tables added/removed, RLS turned off, new/resolved findings. Exit 1
+  (`AUDIT_ACCESS_WIDENED`, report in the JSON) when access was widened, RLS was turned off, a new table
+  is exposed (`all`/`unclassified`) or a new critical finding appeared; `--allow-widening` keeps exit 0
+  (`failed: false`, `widened`/`newCritical` still reported). Typical PR check: `audit --out base.json` on
+  the base DB, `audit --out head.json` on the preview, `audit diff base.json head.json`.
+  GitHub Action: `action.yml` in the repo root (`uses: accessnexus/accessnexus@<tag>`) does exactly that on a
+  pull request and posts/updates one comment (marker `<!-- accessnexus-audit-diff -->`). Inputs: `base-db-url`,
+  `head-db-url` (mode B) or `base-project-ref`, `head-project-ref`, `access-token` (mode A), `allow-widening`
+  (default `false`), `comment` (default `true`), `github-token`, `version`; output `failed`. Needs
+  `permissions: pull-requests: write`; secrets are not available on fork PRs. Human walkthrough:
+  docs page `guide/audit`.
+- `telemetry on|off|status` — opt-in anonymous usage measurement, OFF by default (never on in CI or
+  without a TTY unless you turn it on). `on` writes the state file in the user config dir
+  (`ACCESSNEXUS_CONFIG_DIR`, else `$XDG_CONFIG_HOME/accessnexus`, else `~/.config/accessnexus`) with a random
+  install id; `off` forgets the id. `ACCESSNEXUS_TELEMETRY=1|0` overrides the state file; `DO_NOT_TRACK=1`
+  always wins. Once opted in, events go to a built-in default https endpoint;
+  `ACCESSNEXUS_TELEMETRY_URL` (http/https) overrides it, and an empty value or `off` disables sending entirely.
+  Telemetry is never on without explicit opt-in, CI included. Only `audit` (and an `init` that follows it, via a local marker file) reports: `{ installId,
+  version, command: 'audit'|'init', mode: 'A'|'B'|'C'|'B+C'|'A+C', findings: { <FINDING_ID>: count },
+  initAfterAudit }`. Never paths, URLs, table names, tokens or row data. The sender has a 1.5 s timeout and
+  never fails a command. JSON: `{ ok, command: 'telemetry', action, enabled, reason: 'do-not-track'|'env-off'|
+  'env-on'|'state-on'|'default-off', source: 'do-not-track'|'env'|'state-file'|'default', stateFile,
+  endpointConfigured, endpoint: 'default'|'custom'|'disabled' (never the URL), installId, configDir }`; `status` also adds `payloadExample` (illustrative values, not your
+  data) and `payloadExampleNote`. `on`/`off` print a confirmation and the state file path, not the example.
 - `seed` — upsert seed rows. Flags: `--seed <path>`, `--url` (alias `--db-url`), `--dry-run` (prints the SQL),
   `--allow-remote-seed`, `--schema`, `--prefix`, `--adapter`, `--target`.
 - `help [command]`, `version` (also `--version`). With `--json` both print one object.
@@ -1015,6 +1070,34 @@ export interface ErrorResult {
   version: string;
   error: { code: string; message: string; hint?: string; stack?: string /* --verbose */ };
   issues?: SchemaIssue[]; // SCHEMA_VALIDATION_FAILED
+}
+
+export interface AuditResult {
+  ok: boolean; // false only for AUDIT_CRITICAL_FINDINGS (the fields below are still present)
+  command: 'audit'; version: string;
+  source: { mode: 'db'; database: string /* password redacted */ } | { mode: 'api'; projectRef: string } | { mode: 'blackbox'; host: string };
+  blackbox?: { host: string; probed: number; requests: number; skipped: number; denied: number; errors: number; tables: { table: string; status: string; rows: number | null }[]; exposed: { table: string; rows: number | null; columns: string[] }[] }; // mode C
+  precision: 'heuristic';
+  schemas: { includeSystemSchemas: boolean; excluded: string[] /* Supabase-managed schemas left out, e.g. ['auth','storage'] */ };
+  summary: { tables: number; findings: number; bySeverity: Record<'critical' | 'high' | 'medium' | 'low' | 'review' | 'info', number> };
+  matrix: Array<{
+    table: string; // 'public.invoices'
+    anon: { read: 'none' | 'own' | 'tenant' | 'all' | 'unclassified'; write: 'none' | 'own' | 'tenant' | 'all' | 'unclassified' };
+    authenticated: { read: 'none' | 'own' | 'tenant' | 'all' | 'unclassified'; write: 'none' | 'own' | 'tenant' | 'all' | 'unclassified' };
+    notes: string[];
+  }>;
+  findings: Array<{ id: string; severity: string; table: string; message: string; remediation: string }>;
+  remediation: { steps: Array<{ step: number; command: string; description: string }>; notes: string[] };
+}
+
+export interface AuditDiffResult {
+  ok: boolean; // false only for AUDIT_ACCESS_WIDENED (the fields below are still present)
+  command: 'audit'; version: string; base: string; head: string;
+  failed: boolean; widened: boolean; newCritical: number;
+  summary: { tablesAdded: number; tablesRemoved: number; widened: number; narrowed: number; rlsDisabled: number; newFindings: number; resolvedFindings: number };
+  scopeChanges: Array<{ table: string; role: 'anon' | 'authenticated'; operation: 'read' | 'write'; from: string; to: string; change: 'widened' | 'narrowed' }>;
+  tablesAdded: Array<{ table: string; exposed: boolean }>; tablesRemoved: string[]; rlsDisabled: string[];
+  newFindings: Array<{ id: string; severity: string; table: string }>; resolvedFindings: Array<{ id: string; severity: string; table: string }>;
 }
 
 export interface ValidateResult {
@@ -1725,6 +1808,23 @@ Test with `expectDenied` (both forms). In the app, the SDK turns the 0-row cases
   a new `__changes` migration instead. `MIGRATION_DISCARD_NEEDS_DB` — pass `--url`/`--target`
   (or `--force` if no environment ever applied it). `MIGRATION_HISTORY_MISSING` — the snapshot
   predates the history (< 0.4.1). `NO_MIGRATION_TO_DISCARD` — run `generate` first.
+- `AUDIT_OWNERSHIP_REQUIRED` / `AUDIT_ANON_KEY_MISSING` / `AUDIT_ANON_KEY_INVALID` /
+  `AUDIT_BLACKBOX_NO_SCHEMA` / `AUDIT_BLACKBOX_UNREACHABLE` / `AUDIT_BLACKBOX_TIMEOUT` /
+  `AUDIT_BLACKBOX_BAD_RESPONSE` — `audit` mode C (black-box); see the `audit` command.
+- `AUDIT_SOURCE_MISSING` — `audit` found no way to read the database: set `SUPABASE_ACCESS_TOKEN` +
+  `--project-ref`, or pass `--db-url`. `AUDIT_CRITICAL_FINDINGS` — exit 1, at least one critical
+  exposure; read `findings` and follow `remediation`. `AUDIT_QUERY_FAILED` — the catalog query
+  failed (role cannot read pg_catalog). `AUDIT_API_TOKEN_MISSING` / `AUDIT_API_UNAUTHORIZED` /
+  `AUDIT_API_FORBIDDEN` / `AUDIT_API_NOT_FOUND` / `AUDIT_API_RATE_LIMITED` (about 120 req/min) /
+  `AUDIT_API_UNREACHABLE` / `AUDIT_API_BAD_RESPONSE` / `AUDIT_API_ERROR` — Management API
+  failures (mode A, endpoint is beta); fall back to `--db-url`.
+- `AUDIT_ACCESS_WIDENED` — `audit diff` exit 1: access widened / RLS turned off / exposed new table /
+  new critical finding; read `scopeChanges`, `newFindings`. `AUDIT_SNAPSHOT_INVALID` — a diff input is
+  unreadable, not JSON, or not an `audit --out` snapshot of a supported `formatVersion`.
+  `AUDIT_OUT_WRITE_FAILED` — `audit --out` could not write the file. `MISSING_ARGUMENT` — `audit diff`
+  needs both files.
+- `TELEMETRY_STATE_WRITE_FAILED` — `telemetry on|off` could not write the user config dir; set
+  `ACCESSNEXUS_CONFIG_DIR`. `MISSING_ARGUMENT` / `UNKNOWN_COMMAND` — `telemetry` needs `on`, `off` or `status`.
 - `DOCKER_NOT_FOUND` / `TEST_DB_PORT_IN_USE` / `TEST_DB_START_FAILED` — `test-db` needs Docker,
   a free `--port` (default 55433) and container `--name`; see `docker logs <name>`.
 - `SQL_REJECTED` (validate --against-db issue) — Postgres rejected the SQL generated for

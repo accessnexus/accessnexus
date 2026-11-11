@@ -1,0 +1,113 @@
+name: 'AccessNexus access diff'
+description: 'Audit the access (RLS and grants) of a base and a head Supabase database and comment the difference on the pull request. Read-only; fails when access is widened.'
+author: 'AccessNexus'
+branding:
+  icon: 'shield'
+  color: 'green'
+
+inputs:
+  base-db-url:
+    description: 'Postgres URL of the base database (mode B). Pass a secret and use a read-only role.'
+    required: false
+  head-db-url:
+    description: 'Postgres URL of the head (preview) database (mode B).'
+    required: false
+  base-project-ref:
+    description: 'Supabase project ref of the base (mode A, Management API; needs access-token).'
+    required: false
+  head-project-ref:
+    description: 'Supabase project ref of the head (mode A).'
+    required: false
+  access-token:
+    description: 'SUPABASE_ACCESS_TOKEN for mode A. Pass a secret.'
+    required: false
+  allow-widening:
+    description: 'Do not fail when access was widened or a new critical finding appeared.'
+    required: false
+    default: 'false'
+  comment:
+    description: 'Post (or update) the diff as a comment on the pull request.'
+    required: false
+    default: 'true'
+  github-token:
+    description: 'Token used to post the comment (needs pull-requests: write).'
+    required: false
+    default: ${{ github.token }}
+  version:
+    description: 'accessnexus npm version or tag to run.'
+    required: false
+    default: 'latest'
+
+outputs:
+  failed:
+    description: 'true when the diff failed (access widened or a new critical finding)'
+    value: ${{ steps.diff.outputs.failed }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Audit base and head
+      id: audit
+      shell: bash
+      env:
+        BASE_DB_URL: ${{ inputs.base-db-url }}
+        HEAD_DB_URL: ${{ inputs.head-db-url }}
+        BASE_REF: ${{ inputs.base-project-ref }}
+        HEAD_REF: ${{ inputs.head-project-ref }}
+        SUPABASE_ACCESS_TOKEN: ${{ inputs.access-token }}
+        AN_VERSION: ${{ inputs.version }}
+      run: |
+        set -u
+        out_dir="${RUNNER_TEMP}/accessnexus-audit"
+        mkdir -p "$out_dir"
+        cli() { npx --yes -p "accessnexus@${AN_VERSION}" -p pg accessnexus "$@"; }
+        snapshot() { # <name> <db-url> <project-ref>
+          local args=(audit --out "$out_dir/$1.json")
+          if [ -n "$2" ]; then args+=(--db-url "$2")
+          elif [ -n "$3" ]; then args+=(--project-ref "$3")
+          else echo "::error::$1: pass a db-url or a project-ref"; exit 1; fi
+          # Exit 1 means a critical finding: the snapshot is still written. Anything else without a file is a failure.
+          cli "${args[@]}" >/dev/null || true
+          if [ ! -s "$out_dir/$1.json" ]; then
+            echo "::error::could not audit the $1 database (run the same command locally to see the error code)"
+            exit 1
+          fi
+        }
+        snapshot base "$BASE_DB_URL" "$BASE_REF"
+        snapshot head "$HEAD_DB_URL" "$HEAD_REF"
+        echo "dir=$out_dir" >> "$GITHUB_OUTPUT"
+
+    - name: Diff and comment
+      id: diff
+      shell: bash
+      env:
+        AN_DIR: ${{ steps.audit.outputs.dir }}
+        AN_VERSION: ${{ inputs.version }}
+        ALLOW_WIDENING: ${{ inputs.allow-widening }}
+        COMMENT: ${{ inputs.comment }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+      run: |
+        set -u
+        args=(audit diff "$AN_DIR/base.json" "$AN_DIR/head.json" --json)
+        [ "$ALLOW_WIDENING" = "true" ] && args+=(--allow-widening)
+        code=0
+        npx --yes "accessnexus@${AN_VERSION}" "${args[@]}" > "$AN_DIR/diff.json" || code=$?
+        if [ "$code" -gt 1 ] || ! node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$AN_DIR/diff.json" 2>/dev/null; then
+          echo "::error::audit diff failed unexpectedly"; cat "$AN_DIR/diff.json" || true; exit 2
+        fi
+        node "${{ github.action_path }}/action/render-comment.mjs" "$AN_DIR/diff.json" > "$AN_DIR/comment.md"
+        cat "$AN_DIR/comment.md" >> "$GITHUB_STEP_SUMMARY"
+        if [ "$COMMENT" = "true" ] && [ -n "$PR_NUMBER" ]; then
+          marker='<!-- accessnexus-audit-diff -->'
+          existing=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+            --jq "[.[] | select(.body | contains(\"$marker\"))][0].id // empty" | head -n1)
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F body=@"$AN_DIR/comment.md" >/dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" -F body=@"$AN_DIR/comment.md" >/dev/null
+          fi
+        fi
+        if [ "$code" -eq 1 ]; then echo "failed=true" >> "$GITHUB_OUTPUT"; exit 1; fi
+        echo "failed=false" >> "$GITHUB_OUTPUT"

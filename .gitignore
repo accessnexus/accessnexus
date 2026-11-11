@@ -49,3 +49,7 @@ docs/supabase-postgres-best-practices/
 .snippets-tmp/
 docs/.vitepress/dist/
 docs/.vitepress/cache/
+
+# Supabase CLI local state
+.supabase/
+**/supabase/.temp/

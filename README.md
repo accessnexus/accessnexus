@@ -356,6 +356,13 @@ writes are `TO public` only for an explicit `policy.public()`.
   `trigger.memberOfTenant` (foreign keys that stay inside the tenant), `trigger.onAuthUserCreated`
   (a profile per sign-up), `policy.sharesTenant` (people who share an org with you), and
   `definePermissions` levels `{ all: [...] }`. See `examples/saas-teams/`.
+- **Access audit** — `npx accessnexus audit` (no schema file needed) shows who can read and write
+  each table of a live Supabase project and lists the holes; read-only, heuristic, fails closed.
+  `--project-url <url> --i-own-this` (mode C) also checks from the outside what an anonymous visitor can
+  read (row counts and column names only, never values). `audit --out snapshot.json` plus
+  `audit diff base.json head.json` catches access regressions, and the repository's GitHub Action
+  (`uses: accessnexus/accessnexus@<tag>`, see `action.yml`) posts that diff on every pull request.
+  Walkthrough: [Is your Supabase leaking?](https://accessnexus.github.io/accessnexus/guide/audit).
 - **Testing RLS** — `npx accessnexus test-db up --push` (a disposable Supabase Postgres in Docker)
   and `accessnexus/testing` (`asUser`, `asAnon`, `sqlState`, `affectedRows`, `expectDenied`).
 - **Migrations with data** — `NOT_NULL_COLUMN_ADDED` / `NOT_NULL_ON_NON_EMPTY_TABLE` before a
@@ -430,6 +437,9 @@ Commands:
               --against-db: what push would change in the live database (rolled back)
   validate    Check the schema for errors without writing anything
   push        Apply generated SQL (refuses stale output and unconfirmed data loss)
+  audit       Read-only access audit of a live database (access matrix + holes); exit 1 on a critical
+              exposure. --project-ref + SUPABASE_ACCESS_TOKEN, or --db-url
+  telemetry   on | off | status: opt-in anonymous usage measurement (off by default)
   seed        Generate and run the seed against the database
   help        Show help          version   Print the version
 
@@ -522,6 +532,24 @@ repo's `accessnexus.config.ts` does). Never hand-edit `generated/` — change th
 Contributing to AccessNexus itself with an AI agent? Read
 [`AGENTS.md`](https://github.com/accessnexus/accessnexus/blob/main/AGENTS.md) (this repository's contributor guide, not for projects that
 use AccessNexus) — notably: **commits carry no AI co-author or attribution.**
+
+## Privacy and telemetry
+
+AccessNexus collects nothing by default. `npx accessnexus telemetry on` opts in to anonymous measurement of the
+`audit` command; `telemetry off` opts out and forgets the install id, and `DO_NOT_TRACK=1` always disables it.
+It is never enabled in CI or non-interactive runs unless you turn it on (`telemetry on` or `ACCESSNEXUS_TELEMETRY=1`).
+
+When on, an event holds only: a random install id, the CLI version, the command (`audit`, or `init` right after an
+audit), the audit mode (A, B or C), the number of findings per finding type (for example `ANON_WRITE_ALL: 2`),
+and whether `init` was run after `audit`. It never includes paths, URLs, table or column names, tokens or row data.
+Nothing is sent unless you opted in. Once you have, events go to the default AccessNexus collector; set
+`ACCESSNEXUS_TELEMETRY_URL` to send them to your own endpoint instead, or to `off` (or an empty string) to never send
+anything. Sending has a short timeout and never fails a command. Run `npx accessnexus telemetry status` to see the current state (and where it
+comes from) plus an example payload with illustrative values.
+
+Maintainers who want to receive these events can self-host the collector in
+[`tools/telemetry-collector/`](tools/telemetry-collector/README.md) (a Supabase Edge Function that validates the
+payload against a strict allowlist and stores no IP or user agent). It is not part of the npm package.
 
 ## Status
 

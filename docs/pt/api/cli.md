@@ -16,6 +16,7 @@ npx accessnexus <command> --help
 | [`push`](#push) | Aplica o SQL gerado no banco | sim |
 | [`migration`](#migration) | `discard` da migration mais nova não aplicada, ou cria uma migration de dados (`data`, backfill) | `discard`: checagem somente leitura |
 | [`test-db`](#test-db) | Sobe ou remove um Postgres Supabase local descartável (Docker) para testes de RLS | só um container local |
+| [`audit`](#audit) | Auditoria de acesso somente leitura de um banco no ar | somente leitura (só catálogo) |
 | [`seed`](#seed) | Insere os dados de seed | sim |
 | [`help`](#help-and-version) | Mostra a ajuda (também `--help`, `-h` ou sem comando) | não |
 | [`version`](#help-and-version) | Imprime a versão instalada (também `--version`, `-v`) | não |
@@ -286,6 +287,59 @@ O `up` sobe um `supabase/postgres` local descartável no Docker, preparado para 
 
 Erros: `DOCKER_NOT_FOUND` (o comando `docker` não existe), `TEST_DB_START_FAILED` (o `docker run` falhou, o banco não ficou pronto em 2 minutos, ou a preparação falhou; veja `docker logs <name>`). O resultado JSON do `up` é `{ action, container, url, image, push }` (`push` é o resultado do push, ou `null`); o do `down`, `{ action, container, removed }`.
 
+## audit
+
+```bash
+npx accessnexus audit [--project-ref <ref> | --db-url <url> | --project-url <url> --i-own-this] [--out <file>]
+```
+
+Auditoria de acesso somente leitura de um banco Supabase no ar. Não precisa de `accessnexus.schema.ts`. Imprime a matriz de acesso (o que `anon` e `authenticated` leem e escrevem em cada tabela) e os buracos encontrados. Nenhuma linha de dado é lida e nada é escrito: só consultas de catálogo (`pg_class`, `pg_policies`, funções de privilégio).
+
+| Flag | Tipo | Descrição |
+| --- | --- | --- |
+| `--project-ref <ref>` | string | Modo A: lê pelo endpoint somente leitura da Management API com `SUPABASE_ACCESS_TOKEN` (token pessoal com escopo). Sem senha do banco. O endpoint é beta. Com token, fallback de ambiente: `SUPABASE_PROJECT_REF`. |
+| `--db-url <url>` / `--url` | string | Modo B: URL do Postgres, lida em transação somente leitura. Use um role somente leitura. Fallback: `ACCESSNEXUS_DB_URL`, `SUPABASE_DB_URL`, `DATABASE_URL`. |
+| `--project-url <url>` | string | Modo C (black-box): a URL pública do projeto (`https://<ref>.supabase.co`, não a URL do Postgres). Verifica o que um visitante anônimo consegue ler pela API. |
+| `--i-own-this` | boolean | Modo C: confirma que o projeto é seu. Obrigatório (`AUDIT_OWNERSHIP_REQUIRED`). |
+| `--anon-key <key>` | string | Modo C: chave anon/publishable. Prefira `ACCESSNEXUS_ANON_KEY`. Chaves service-role são recusadas (`AUDIT_ANON_KEY_INVALID`) e a chave nunca é impressa. |
+| `--tables <a,b>` | string | Modo C: verifica estas tabelas quando o anon não consegue ler a raiz OpenAPI (`AUDIT_BLACKBOX_NO_SCHEMA`). |
+| `--rate <n>` / `--max-requests <n>` / `--request-timeout <ms>` | string | Limites do modo C: requisições por segundo (padrão 5, máx. 20), teto de requisições (padrão 300), timeout por requisição (padrão 10000). |
+| `--out <file>` | string | Também grava um snapshot de acesso versionado (ordem estável, sem timestamp, sem dados de linhas, sem detalhes de conexão), mesmo quando o audit sai com `1`. O JSON ganha `snapshot: { path, formatVersion }`. |
+| `--include-system-schemas` | boolean | Também audita os schemas gerenciados pelo Supabase (`auth`, `storage`, `realtime`, `extensions`, `graphql`, `vault`, `cron`, `supabase_*`, ...). Por padrão ficam de fora; o JSON lista os excluídos em `schemas.excluded`. |
+| `--allow-widening` | boolean | Com `audit diff`: relata a ampliação mas sai com `0`. |
+
+As flags vencem o ambiente; passar as duas é `INVALID_FLAG_VALUE`. Sem flags, usa o modo A quando `SUPABASE_ACCESS_TOKEN` e um project ref existem, senão o modo B pelas variáveis de URL, senão `AUDIT_SOURCE_MISSING`. O token e a connection string não saem da sua máquina, exceto o token para `api.supabase.com` ou a conexão com o seu banco.
+
+Os escopos são heurísticos. Uma expressão de policy que a auditoria não consegue classificar aparece como `unclassified` e como achado `review`: nunca é reportada como segura.
+
+Sai com `0` sem achado crítico e `1` em qualquer exposição crítica (`AUDIT_CRITICAL_FINDINGS`; o `--json` ainda traz o relatório completo). O resultado JSON tem `source`, `precision`, `schemas`, `summary`, `matrix`, `findings` e um bloco `remediation` para agentes de código (`init --db-url`, editar o schema, `generate`, `push`, auditar de novo).
+
+### Modo C: black-box
+
+`--project-url https://<ref>.supabase.co --i-own-this` verifica o que um visitante anônimo consegue ler pela API pública. Lista as tabelas a partir da raiz OpenAPI e envia um `HEAD ...?select=*&limit=0` com `Prefer: count=exact` por tabela, então nenhum valor de linha é recebido: só a contagem de linhas e os nomes das colunas são guardados (`blackbox.exposed[]: { table, rows, columns }`). Sozinho, é só black-box (`source: { mode: 'blackbox', host }`). Junto com `--db-url` ou `--project-ref`, é incorporado àquela auditoria. Uma tabela só vira achado `EXPOSED_TO_VISITOR` quando o visitante vê linhas (`high`; `medium` se a contagem é desconhecida). HTTP 200 com contagem 0 não é achado (RLS filtrando tudo, ou tabela vazia: a célula anon da matriz diz "none visible (0 rows; table may be empty)", nunca "seguro"); 401/403/404 significam negado. Cada sondagem aparece em `blackbox.tables[]: { table, status, rows }` e preenche a coluna anon da matriz (`anonProbe`). Snapshots de `--out` continuam só de catálogo. Outros códigos: `AUDIT_ANON_KEY_MISSING`, `AUDIT_BLACKBOX_UNREACHABLE`, `AUDIT_BLACKBOX_TIMEOUT`, `AUDIT_BLACKBOX_BAD_RESPONSE`. Flags de black-box sem `--project-url` dão `INVALID_FLAG_VALUE`.
+
+### audit diff
+
+```bash
+npx accessnexus audit diff <base.json> <head.json> [--allow-widening]
+```
+
+Compara dois snapshots de `audit --out` offline (sem banco): por tabela, role e leitura/escrita, escopos que ampliaram ou reduziram, tabelas adicionadas ou removidas, RLS desligado e achados novos ou resolvidos. Sai com `1` (`AUDIT_ACCESS_WIDENED`, o relatório continua no JSON) quando o acesso foi ampliado, o RLS foi desligado, uma tabela nova ficou exposta (`all` ou `unclassified`) ou surgiu um achado crítico novo. Com `--allow-widening` sai com `0` e o JSON traz `failed: false` (`widened` e `newCritical` continuam sendo reportados). `AUDIT_SNAPSHOT_INVALID` indica uma entrada ilegível ou que não é um snapshot de um `formatVersion` suportado; falta de argumento é `MISSING_ARGUMENT`. O repositório traz uma [GitHub Action](/pt/guide/audit#github-action) que roda isso em pull requests.
+
+Erros: `AUDIT_SOURCE_MISSING`, `AUDIT_CRITICAL_FINDINGS`, `AUDIT_QUERY_FAILED`, `AUDIT_API_*`, `AUDIT_OUT_WRITE_FAILED`, `AUDIT_OWNERSHIP_REQUIRED`, `AUDIT_ANON_KEY_*`, `AUDIT_BLACKBOX_*`, `AUDIT_ACCESS_WIDENED`, `AUDIT_SNAPSHOT_INVALID`. Veja [Erros](/pt/api/errors).
+
+## telemetry
+
+```bash
+npx accessnexus telemetry on | off | status
+```
+
+Medição anônima opt-in do `audit`. Desligada por padrão, nunca ligada em CI ou execuções não interativas sem você ligar, e `DO_NOT_TRACK=1` sempre a desativa. O estado fica no diretório de config do usuário (`ACCESSNEXUS_CONFIG_DIR`, senão `$XDG_CONFIG_HOME/accessnexus`, senão `~/.config/accessnexus`). `ACCESSNEXUS_TELEMETRY=1|0` sobrescreve.
+
+Um evento contém um id de instalação aleatório, a versão da CLI, o comando (`audit`, ou `init` logo após um audit), o modo (A, B, C), contagem de achados por tipo e se o `init` rodou depois do `audit`. Nunca caminhos, URLs, nomes de tabelas, tokens ou dados de linhas. Nada é enviado sem opt-in (`telemetry on` ou `ACCESSNEXUS_TELEMETRY=1`; `DO_NOT_TRACK` sempre vence). Com o opt-in, os eventos vão para o endpoint padrão do AccessNexus; `ACCESSNEXUS_TELEMETRY_URL` o substitui, e valor vazio ou `off` desativa o envio por completo. `status` mostra o estado, qual endpoint está em uso (padrão, personalizado ou desativado, nunca a URL) e o formato exato do payload.
+
+Erros: `TELEMETRY_STATE_WRITE_FAILED`, `MISSING_ARGUMENT`, `UNKNOWN_COMMAND`.
+
 ## help e version {#help-and-version}
 
 | Invocação | Saída |
@@ -331,7 +385,7 @@ As cores ficam desligadas quando o stdout não é um TTY, com `NO_COLOR` e sempr
 | Código | Significado |
 | --- | --- |
 | `0` | Sucesso. |
-| `1` | Erro corrigível pelo usuário: flag inválida, arquivo ausente, erro no schema, URL do banco ausente, banco inacessível, SQL rejeitado, saída desatualizada, migration destrutiva sem `--allow-destructive`, seed com falha, Docker ausente no `test-db`. Leia o `error.hint`. |
+| `1` | Erro corrigível pelo usuário: flag inválida, arquivo ausente, erro no schema, URL do banco ausente, banco inacessível, SQL rejeitado, saída desatualizada, migration destrutiva sem `--allow-destructive`, seed com falha, Docker ausente no `test-db`, exposição crítica achada pelo `audit`. Leia o `error.hint`. |
 | `2` | Erro interno (`INTERNAL_ERROR`): um bug do AccessNexus. Rode de novo com `--verbose` e reporte o stack trace. |
 
 Error codes: [Erros](/pt/api/errors).

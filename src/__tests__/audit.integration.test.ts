@@ -1,0 +1,158 @@
+// `accessnexus audit` mode B against a real Supabase Postgres: the real catalog queries
+// (pg_class, pg_policies, has_table_privilege) feed the matrix and the findings.
+// Skipped unless ACCESSNEXUS_TEST_DB_URL is set (see push.integration.test.ts, or
+// `npx accessnexus test-db up`). It creates and drops its own scratch schema `audit_it`;
+// it never touches other schemas.
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildMatrix, fetchSnapshot, findHoles, type AuditTable } from '../cli/audit/index.js';
+import type { PgLikeClient } from '../cli/audit/source.js';
+
+const DB_URL = process.env.ACCESSNEXUS_TEST_DB_URL;
+const S = 'audit_it';
+
+const SETUP = `
+DROP SCHEMA IF EXISTS ${S} CASCADE;
+CREATE SCHEMA ${S};
+CREATE TABLE ${S}.members (user_id uuid, tenant_id uuid);
+CREATE TABLE ${S}.t_open (id int, secret text);
+CREATE TABLE ${S}.t_anon_true (id int);
+CREATE TABLE ${S}.t_owner (id int, user_id uuid);
+CREATE TABLE ${S}.t_tenant (id int, tenant_id uuid);
+CREATE TABLE ${S}.t_nopolicy (id int);
+CREATE TABLE ${S}.t_noforce (id int, user_id uuid);
+
+-- RLS off + anon full grant
+GRANT ALL ON ${S}.t_open TO anon, authenticated;
+
+-- anon USING (true)
+ALTER TABLE ${S}.t_anon_true ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ${S}.t_anon_true FORCE ROW LEVEL SECURITY;
+GRANT SELECT ON ${S}.t_anon_true TO anon;
+CREATE POLICY open_read ON ${S}.t_anon_true FOR SELECT TO anon USING (true);
+
+-- owner policy
+ALTER TABLE ${S}.t_owner ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ${S}.t_owner FORCE ROW LEVEL SECURITY;
+GRANT ALL ON ${S}.t_owner TO authenticated;
+CREATE POLICY own_all ON ${S}.t_owner FOR ALL TO authenticated
+  USING (user_id = (SELECT auth.uid())) WITH CHECK (user_id = (SELECT auth.uid()));
+
+-- tenant-style policy
+ALTER TABLE ${S}.members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ${S}.members FORCE ROW LEVEL SECURITY;
+ALTER TABLE ${S}.t_tenant ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ${S}.t_tenant FORCE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ${S}.t_tenant TO authenticated;
+CREATE POLICY tenant_all ON ${S}.t_tenant FOR ALL TO authenticated
+  USING (tenant_id IN (SELECT m.tenant_id FROM ${S}.members m WHERE m.user_id = (SELECT auth.uid())))
+  WITH CHECK (tenant_id IN (SELECT m.tenant_id FROM ${S}.members m WHERE m.user_id = (SELECT auth.uid())));
+
+-- RLS on, no policies
+ALTER TABLE ${S}.t_nopolicy ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ${S}.t_nopolicy FORCE ROW LEVEL SECURITY;
+GRANT ALL ON ${S}.t_nopolicy TO authenticated;
+
+-- RLS on but not forced
+ALTER TABLE ${S}.t_noforce ENABLE ROW LEVEL SECURITY;
+GRANT ALL ON ${S}.t_noforce TO authenticated;
+CREATE POLICY own_all ON ${S}.t_noforce FOR ALL TO authenticated
+  USING (user_id = (SELECT auth.uid())) WITH CHECK (user_id = (SELECT auth.uid()));
+`;
+
+describe.skipIf(!DB_URL)('audit mode B (real Postgres)', () => {
+  let pg: any;
+  let admin: any;
+
+  const fingerprint = async () => {
+    const r = await admin.query(
+      `SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '${S}') AS rels,
+              (SELECT count(*) FROM pg_policies WHERE schemaname = '${S}') AS pols,
+              (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '${S}' AND c.relrowsecurity) AS rls,
+              (SELECT string_agg(relacl::text, '|' ORDER BY relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '${S}') AS acl`,
+    );
+    return r.rows[0];
+  };
+
+  beforeAll(async () => {
+    pg = await import('pg');
+    admin = new (pg.Client ?? pg.default.Client)({ connectionString: DB_URL });
+    await admin.connect();
+    await admin.query(SETUP);
+  });
+
+  afterAll(async () => {
+    if (!admin) return;
+    await admin.query(`DROP SCHEMA IF EXISTS ${S} CASCADE`);
+    await admin.end();
+  });
+
+  it('maps the catalog to matrix cells and findings, read-only', async () => {
+    const before = await fingerprint();
+    const seen: string[] = [];
+    let readOnly = '';
+    let writeAttempt = '';
+    const createClient = (url: string): PgLikeClient => {
+      const Ctor = pg.Client ?? pg.default.Client;
+      const c = new Ctor({ connectionString: url });
+      return {
+        connect: () => c.connect(),
+        end: () => c.end(),
+        query: async (sql: string) => {
+          seen.push(sql.trim().split(/\s+/)[0].toUpperCase());
+          if (sql.trim() === 'ROLLBACK') {
+            // Still inside the audit's transaction: it must be read-only and refuse DDL/DML.
+            readOnly = (await c.query('SHOW transaction_read_only')).rows[0].transaction_read_only;
+            try {
+              await c.query(`CREATE TABLE ${S}.must_not_exist (id int)`);
+              writeAttempt = 'allowed';
+            } catch (e: any) {
+              writeAttempt = e.code;
+            }
+          }
+          return c.query(sql);
+        },
+      };
+    };
+
+    const snapshot = await fetchSnapshot({ mode: 'db', dbUrl: DB_URL!, createClient });
+    const mine = { tables: snapshot.tables.filter((t) => t.schema === S) };
+    const byName = (n: string): AuditTable => mine.tables.find((t) => t.name === n)!;
+
+    // read-only transaction, catalog reads only
+    expect(readOnly).toBe('on');
+    expect(writeAttempt).toBe('25006'); // read_only_sql_transaction
+    expect(seen[0]).toBe('BEGIN');
+    expect(seen.slice(1, -1).every((s) => s === 'SELECT')).toBe(true);
+    expect(await fingerprint()).toEqual(before);
+    expect((await admin.query(`SELECT to_regclass('${S}.must_not_exist') AS r`)).rows[0].r).toBeNull();
+
+    // snapshot facts straight from the catalog
+    expect(mine.tables.map((t) => t.name).sort()).toEqual(['members', 't_anon_true', 't_noforce', 't_nopolicy', 't_open', 't_owner', 't_tenant']);
+    expect(byName('t_open')).toMatchObject({ rlsEnabled: false, grants: { anon: { select: true, insert: true, update: true, delete: true } } });
+    expect(byName('t_noforce')).toMatchObject({ rlsEnabled: true, rlsForced: false });
+    expect(byName('t_owner')).toMatchObject({ rlsEnabled: true, rlsForced: true, grants: { anon: { select: false } } });
+    expect(byName('t_anon_true').policies[0]).toMatchObject({ name: 'open_read', cmd: 'SELECT', roles: ['anon'], using: 'true' });
+    expect(byName('t_nopolicy').policies).toEqual([]);
+
+    // matrix cells
+    const matrix = buildMatrix(mine);
+    const row = (n: string) => matrix.find((r) => r.table === `${S}.${n}`)!;
+    expect(row('t_open').anon).toMatchObject({ read: 'all', write: 'all' });
+    expect(row('t_anon_true').anon).toMatchObject({ read: 'all', write: 'none' });
+    expect(row('t_owner').anon).toMatchObject({ read: 'none', write: 'none' });
+    expect(row('t_owner').authenticated).toMatchObject({ read: 'own', write: 'own' });
+    expect(row('t_tenant').authenticated).toMatchObject({ read: 'tenant', write: 'tenant' });
+    expect(row('t_nopolicy').authenticated).toMatchObject({ read: 'none', write: 'none' });
+
+    // findings
+    const findings = findHoles(mine);
+    const forTable = (n: string) => findings.filter((f) => f.table === `${S}.${n}`);
+    expect(forTable('t_open').some((f) => f.severity === 'critical')).toBe(true);
+    expect(forTable('t_anon_true').some((f) => f.severity === 'high')).toBe(true);
+    expect(forTable('t_owner').filter((f) => f.severity === 'critical' || f.severity === 'high')).toEqual([]);
+    expect(forTable('t_tenant').filter((f) => f.severity === 'critical' || f.severity === 'high')).toEqual([]);
+    expect(forTable('t_nopolicy').length).toBeGreaterThan(0);
+    expect(forTable('t_noforce').length).toBeGreaterThan(0);
+  });
+});

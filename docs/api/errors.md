@@ -113,6 +113,22 @@ With `push --seed`, any seed error keeps its own code, its message is prefixed w
 | `INIT_NEEDS_INPUT` | A question has no answer in non-interactive mode. | Pass the flag named in the hint. |
 | `INIT_DETECT_FAILED` | The project could not be detected (usually no `package.json`). | Run in the project root, `npm init -y`, or `init --yes` (creates a minimal `package.json`). |
 
+### Audit
+
+| Code | Command | Meaning | Fix |
+| --- | --- | --- | --- |
+| `AUDIT_SOURCE_MISSING` | `audit` | No `--project-ref` with `SUPABASE_ACCESS_TOKEN`, and no database URL. | Set the token and pass `--project-ref`, or pass `--db-url`. |
+| `AUDIT_CRITICAL_FINDINGS` | `audit` | At least one critical exposure (exit `1`). The report is still in the `--json` output. | Follow `remediation`: `init --db-url`, fix the policies, `generate`, `push`, audit again. |
+| `AUDIT_QUERY_FAILED` | `audit` | A catalog query failed. | Use a role that can read `pg_catalog`. |
+| `AUDIT_API_TOKEN_MISSING`, `AUDIT_API_UNAUTHORIZED`, `AUDIT_API_FORBIDDEN`, `AUDIT_API_NOT_FOUND` | `audit --project-ref` | Missing token, or the Management API refused it or did not find the project. | Create a scoped token, check the ref, or use `--db-url`. |
+| `AUDIT_API_RATE_LIMITED`, `AUDIT_API_UNREACHABLE`, `AUDIT_API_BAD_RESPONSE`, `AUDIT_API_ERROR` | `audit --project-ref` | Rate limit (about 120 requests per minute), network failure, or an unexpected API answer (the endpoint is beta). | Retry, or use `--db-url`. |
+| `AUDIT_OWNERSHIP_REQUIRED`, `AUDIT_ANON_KEY_MISSING`, `AUDIT_ANON_KEY_INVALID` | `audit --project-url` | Mode C without `--i-own-this`, without the anon key (`ACCESSNEXUS_ANON_KEY`), or with a service-role key. | Confirm the project is yours, pass the anon/publishable key. |
+| `AUDIT_BLACKBOX_NO_SCHEMA`, `AUDIT_BLACKBOX_UNREACHABLE`, `AUDIT_BLACKBOX_TIMEOUT`, `AUDIT_BLACKBOX_BAD_RESPONSE` | `audit --project-url` | Anon cannot read the OpenAPI root, the project is unreachable, a request timed out, or the answer was unexpected. | Pass `--tables a,b`, check the URL, raise `--request-timeout`. |
+| `AUDIT_OUT_WRITE_FAILED` | `audit --out` | The snapshot file could not be written. | Check that the directory exists and is writable. |
+| `AUDIT_ACCESS_WIDENED` | `audit diff` | Access was widened, RLS turned off, a new table exposed or a new critical finding appeared (exit `1`; the report is in the JSON). | Review `scopeChanges` and `newFindings`, or pass `--allow-widening` if intended. |
+| `AUDIT_SNAPSHOT_INVALID` | `audit diff` | An input is unreadable, not JSON, or not an `audit --out` snapshot of a supported `formatVersion`. | Create it with `accessnexus audit --out <file>`. |
+| `TELEMETRY_STATE_WRITE_FAILED` | `telemetry` | The telemetry state file in the user config dir could not be written. | Check permissions, or set `ACCESSNEXUS_CONFIG_DIR` to a writable directory. |
+
 ### Internal
 
 | Code | Exit | Meaning | Fix |

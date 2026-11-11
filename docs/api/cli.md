@@ -16,6 +16,7 @@ npx accessnexus <command> --help
 | [`push`](#push) | Apply the generated SQL to the database | yes |
 | [`migration`](#migration) | `discard` the newest unapplied migration, or create a `data` migration (backfill) | `discard`: read-only check |
 | [`test-db`](#test-db) | Start or remove a disposable local Supabase Postgres (Docker) for RLS tests | a local container only |
+| [`audit`](#audit) | Read-only access audit of a live database | read-only (catalog only) |
 | [`seed`](#seed) | Insert seed data | yes |
 | [`help`](#help-and-version) | Show help (also `--help`, `-h`, or no command) | no |
 | [`version`](#help-and-version) | Print the installed version (also `--version`, `-v`) | no |
@@ -286,6 +287,59 @@ npx accessnexus test-db down
 
 Errors: `DOCKER_NOT_FOUND` (the `docker` command is missing), `TEST_DB_START_FAILED` (`docker run` failed, the database was not ready within 2 minutes, or preparing it failed; check `docker logs <name>`). The JSON result of `up` is `{ action, container, url, image, push }` (`push` is the push result, or `null`); of `down`, `{ action, container, removed }`.
 
+## audit
+
+```bash
+npx accessnexus audit [--project-ref <ref> | --db-url <url> | --project-url <url> --i-own-this] [--out <file>]
+```
+
+A read-only access audit of a live Supabase database. It needs no `accessnexus.schema.ts`. It prints the access matrix (what `anon` and `authenticated` can read and write on each table) and the holes it found. No row data is read and nothing is written: only catalog queries (`pg_class`, `pg_policies`, privilege functions).
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--project-ref <ref>` | string | Mode A: read through the Management API read-only endpoint with `SUPABASE_ACCESS_TOKEN` (a scoped personal access token). No database password. The endpoint is beta. Env fallback with a token: `SUPABASE_PROJECT_REF`. |
+| `--db-url <url>` / `--url` | string | Mode B: Postgres URL, read inside a read-only transaction. Use a read-only role. Env fallback: `ACCESSNEXUS_DB_URL`, `SUPABASE_DB_URL`, `DATABASE_URL`. |
+| `--project-url <url>` | string | Mode C (black-box): the public project URL (`https://<ref>.supabase.co`, not the Postgres URL). Probes what an anonymous visitor can read through the API. |
+| `--i-own-this` | boolean | Mode C: confirm the project is yours. Required (`AUDIT_OWNERSHIP_REQUIRED`). |
+| `--anon-key <key>` | string | Mode C: anon/publishable key. Prefer `ACCESSNEXUS_ANON_KEY`. Service-role keys are refused (`AUDIT_ANON_KEY_INVALID`) and the key is never printed. |
+| `--tables <a,b>` | string | Mode C: probe these tables when anon cannot read the OpenAPI root (`AUDIT_BLACKBOX_NO_SCHEMA`). |
+| `--rate <n>` / `--max-requests <n>` / `--request-timeout <ms>` | string | Mode C limits: requests per second (default 5, max 20), request cap (default 300), per-request timeout (default 10000). |
+| `--out <file>` | string | Also write a versioned access snapshot (stable order, no timestamp, no row data, no connection details), even when the audit exits `1`. The JSON gets `snapshot: { path, formatVersion }`. |
+| `--include-system-schemas` | boolean | Also audit Supabase-managed schemas (`auth`, `storage`, `realtime`, `extensions`, `graphql`, `vault`, `cron`, `supabase_*`, ...). They are excluded by default; the JSON result lists them in `schemas.excluded`. |
+| `--allow-widening` | boolean | With `audit diff`: report widening but exit `0`. |
+
+Flags win over the environment. Passing both is `INVALID_FLAG_VALUE`. With no flags, mode A is used when `SUPABASE_ACCESS_TOKEN` and a project ref are both set, else mode B from the URL variables, else `AUDIT_SOURCE_MISSING`. The token and the connection string never leave your machine except to `api.supabase.com` (the token) or your database.
+
+Scopes are heuristic. A policy expression the audit cannot classify shows as `unclassified` and as a `review` finding: it is never reported as safe.
+
+Exit `0` when there is no critical finding, `1` on any critical exposure (`AUDIT_CRITICAL_FINDINGS`; the `--json` output still carries the full report). The JSON result has `source`, `precision`, `schemas`, `summary`, `matrix`, `findings` and a `remediation` block for coding agents (`init --db-url`, edit the schema, `generate`, `push`, audit again).
+
+### Mode C: black-box
+
+`--project-url https://<ref>.supabase.co --i-own-this` checks what an anonymous visitor can read through the public API. It lists the tables from the OpenAPI root, then sends one `HEAD ...?select=*&limit=0` with `Prefer: count=exact` per table, so no row value is ever received: only the row count and the column names are kept (`blackbox.exposed[]: { table, rows, columns }`). Alone, it is black-box only (`source: { mode: 'blackbox', host }`). Together with `--db-url` or `--project-ref` it is merged into that audit. A table becomes an `EXPOSED_TO_VISITOR` finding only when a visitor sees rows (`high`; `medium` when the count is unknown). HTTP 200 with count 0 is not a finding (RLS filtering everything, or an empty table: the anon matrix cell says "none visible (0 rows; table may be empty)", never "safe"); 401/403/404 mean denied. Every probe is listed in `blackbox.tables[]: { table, status, rows }` and fills the anon column of the matrix (`anonProbe`). `--out` snapshots stay catalog-only. Other codes: `AUDIT_ANON_KEY_MISSING`, `AUDIT_BLACKBOX_UNREACHABLE`, `AUDIT_BLACKBOX_TIMEOUT`, `AUDIT_BLACKBOX_BAD_RESPONSE`. Black-box flags without `--project-url` are `INVALID_FLAG_VALUE`.
+
+### audit diff
+
+```bash
+npx accessnexus audit diff <base.json> <head.json> [--allow-widening]
+```
+
+Compares two `audit --out` snapshots offline (no database): per table, role and read/write, scopes that widened or narrowed, tables added or removed, RLS turned off, and new or resolved findings. Exit `1` (`AUDIT_ACCESS_WIDENED`, the report is still in the JSON) when access was widened, RLS was turned off, a new table is exposed (`all` or `unclassified`) or a new critical finding appeared. With `--allow-widening` it exits `0` and the JSON has `failed: false` (`widened` and `newCritical` are still reported). `AUDIT_SNAPSHOT_INVALID` means an input is unreadable or not a snapshot of a supported `formatVersion`; a missing file argument is `MISSING_ARGUMENT`. The repository ships a [GitHub Action](/guide/audit#github-action) that runs this on pull requests.
+
+Errors: `AUDIT_SOURCE_MISSING`, `AUDIT_CRITICAL_FINDINGS`, `AUDIT_QUERY_FAILED`, `AUDIT_API_*`, `AUDIT_OUT_WRITE_FAILED`, `AUDIT_OWNERSHIP_REQUIRED`, `AUDIT_ANON_KEY_*`, `AUDIT_BLACKBOX_*`, `AUDIT_ACCESS_WIDENED`, `AUDIT_SNAPSHOT_INVALID`. See [Errors](/api/errors).
+
+## telemetry
+
+```bash
+npx accessnexus telemetry on | off | status
+```
+
+Opt-in anonymous measurement of `audit`. Off by default, never on in CI or non-interactive runs unless turned on, and `DO_NOT_TRACK=1` always disables it. State lives in the user config dir (`ACCESSNEXUS_CONFIG_DIR`, else `$XDG_CONFIG_HOME/accessnexus`, else `~/.config/accessnexus`). `ACCESSNEXUS_TELEMETRY=1|0` overrides it.
+
+An event holds a random install id, the CLI version, the command (`audit`, or `init` right after an audit), the mode (A, B, C), finding counts by type and whether `init` followed `audit`. Never paths, URLs, table names, tokens or row data. Nothing is sent unless you opted in (`telemetry on` or `ACCESSNEXUS_TELEMETRY=1`; `DO_NOT_TRACK` always wins). Once opted in, events go to the default AccessNexus endpoint; `ACCESSNEXUS_TELEMETRY_URL` overrides it, and an empty value or `off` disables sending entirely. `status` prints the state, which endpoint is in use (default, custom or disabled, never the URL) and the exact payload shape.
+
+Errors: `TELEMETRY_STATE_WRITE_FAILED`, `MISSING_ARGUMENT`, `UNKNOWN_COMMAND`.
+
 ## help and version
 
 | Invocation | Output |
@@ -331,7 +385,7 @@ Colors are off when stdout is not a TTY, with `NO_COLOR`, and always with `--jso
 | Code | Meaning |
 | --- | --- |
 | `0` | Success. |
-| `1` | User-fixable error: bad flag, missing file, schema error, missing database URL, unreachable database, SQL rejected, stale output, destructive migration without `--allow-destructive`, failed seed, Docker missing for `test-db`. Read `error.hint`. |
+| `1` | User-fixable error: bad flag, missing file, schema error, missing database URL, unreachable database, SQL rejected, stale output, destructive migration without `--allow-destructive`, failed seed, Docker missing for `test-db`, a critical exposure found by `audit`. Read `error.hint`. |
 | `2` | Internal error (`INTERNAL_ERROR`): an AccessNexus bug. Re-run with `--verbose` and report the stack trace. |
 
 Error codes: [Errors](/api/errors).

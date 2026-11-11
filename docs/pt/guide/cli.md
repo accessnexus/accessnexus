@@ -19,6 +19,10 @@ npx accessnexus push              # 5. aplica
 
 O `init` também adiciona um script npm, `"accessnexus": "accessnexus generate"`, então `npm run accessnexus` gera tudo de novo.
 
+## Audite o acesso: `audit`
+
+`npx accessnexus audit` mostra, num banco Supabase no ar, o que `anon` e `authenticated` leem e escrevem em cada tabela, e os buracos encontrados. Não precisa de schema e é somente leitura (só catálogo, nenhuma linha de dado). Passe `--project-ref <ref>` com `SUPABASE_ACCESS_TOKEN` (sem senha do banco) ou `--db-url`. Sai com `1` em qualquer exposição crítica. Os escopos são heurísticos: o que não dá para classificar vira `review`, nunca "seguro". Passo a passo: [Seu Supabase está vazando?](/pt/guide/audit). Referência: [audit](/pt/api/cli#audit).
+
 ## Comportamento comum a todos os comandos {#behavior-shared-by-every-command}
 
 | Comportamento | Detalhes |

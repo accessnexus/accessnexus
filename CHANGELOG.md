@@ -4,6 +4,28 @@ All notable changes to `accessnexus` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `audit` leaves Supabase-managed schemas (`auth`, `storage`, `realtime`, `extensions`, `graphql`, `vault`, `cron`, `supabase_*`, ...) out of the matrix and findings by default; `--include-system-schemas` brings them back and the JSON `schemas.excluded` lists what was skipped. The classifier now recognises the generated `*_belongs_to_<n>_fn` / `*_shares_tenant_<n>_fn` membership helpers (tenant), JWT-email matches (own), `auth.uid() IS NOT NULL` as printed by `pg_policies`, and an always-true OR branch.
+- GitHub Action (`action.yml` at the repository root, helper `action/render-comment.mjs`): audits a base and a head database (mode B `base-db-url`/`head-db-url`, or mode A `base-project-ref`/`head-project-ref` + `access-token`), runs `audit diff` and posts or updates the diff as a pull request comment; fails when access is widened (`allow-widening: 'true'` to only report). No new npm dependencies.
+- Docs: guide "Is your Supabase leaking?" (`docs/guide/audit.md`, Portuguese in `docs/pt/guide/audit.md`, in the sidebar) covering the access matrix, modes A/B/C, the fix cycle, the PR access diff with an example workflow, and the heuristic caveat. `docs/api/cli.md` and `docs/api/errors.md` (both languages) now document `--out`, `audit diff`, mode C and `TELEMETRY_STATE_WRITE_FAILED`.
+- `docs/drafts/` (excluded from the docs build) holds a fill-in-the-blanks article template on findings in AI-generated Supabase apps; it contains placeholders only, no statistics.
+- `accessnexus telemetry on|off|status`: opt-in anonymous measurement of `audit` (off by default, honors `DO_NOT_TRACK`, state in the user config dir). Sends only a random install id, CLI version, mode, finding counts by id and whether `init` followed `audit`, and only after opt-in (`telemetry on` or `ACCESSNEXUS_TELEMETRY=1`; never on by default, CI included). Events go to a built-in default https endpoint (`DEFAULT_TELEMETRY_URL`); `ACCESSNEXUS_TELEMETRY_URL` overrides it and an empty value or `off` disables sending. `telemetry status` reports `endpoint: default|custom|disabled` without printing the URL. New code `TELEMETRY_STATE_WRITE_FAILED`.
+- `audit --project-url <url> --i-own-this` (mode C, black-box): verifies what an anonymous visitor can read through the public API using count-only HEAD requests (never row values), rate limited, anon key from `ACCESSNEXUS_ANON_KEY`; reports `EXPOSED_TO_VISITOR` only when a visitor sees rows (200 with count 0 and 401/403/404 are no finding; the matrix anon column shows each probe, never "safe"). New codes `AUDIT_OWNERSHIP_REQUIRED`, `AUDIT_ANON_KEY_MISSING`, `AUDIT_ANON_KEY_INVALID`, `AUDIT_BLACKBOX_*`.
+- `audit --out <file>` writes a versioned, stable access snapshot; `audit diff <base.json> <head.json>` compares two snapshots offline (widened/narrowed scopes, added/removed tables, RLS turned off, new findings) and exits 1 on widening or a new critical finding (`--allow-widening` to downgrade). New codes `AUDIT_ACCESS_WIDENED`, `AUDIT_SNAPSHOT_INVALID`, `AUDIT_OUT_WRITE_FAILED`.
+- `accessnexus audit`: a read-only access audit of a live Supabase database, no schema file needed.
+  Prints an access matrix (what `anon` and `authenticated` can read and write per table) and the
+  holes found (`RLS_DISABLED`, `ANON_WRITE_ALL`, `ANON_READ_ALL`, `AUTHENTICATED_WRITE_ALL`,
+  `FORCE_RLS_MISSING`, `GRANTS_WITHOUT_POLICIES`, `UNCLASSIFIED_POLICY`, ...). Two sources: mode A
+  `--project-ref` + `SUPABASE_ACCESS_TOKEN` (Management API read-only endpoint, no database
+  password) and mode B `--db-url` (read-only transaction, catalog queries only). Scopes are
+  heuristic; a policy the audit cannot classify is reported as `review`, never as safe. Exit 0 when
+  clean, 1 on any critical exposure (`AUDIT_CRITICAL_FINDINGS`, the report is still in the `--json`
+  output). `--json` carries a `remediation` block for coding agents. New error codes:
+  `AUDIT_SOURCE_MISSING`, `AUDIT_QUERY_FAILED`, `AUDIT_API_*`.
+
 ## [0.4.4-next] - 2026-11-10
 
 ### Fixed
