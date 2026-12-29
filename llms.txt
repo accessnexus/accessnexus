@@ -5,7 +5,7 @@
 > SQL migrations, Row-Level Security policies, triggers, Postgres functions and a typed
 > client SDK — with Supabase RLS best practices built in. This file has what every
 > task needs: rules, workflow, schema and policies. Details are in `llms/*.md`, by topic.
-> Package version: 0.5.0-next. Requires Node.js >= 20.
+> Package version: 0.5.1-next. Requires Node.js >= 20.
 
 ## How to read this file (index)
 
@@ -536,7 +536,7 @@ export default defineSchema({
 });
 ```
 
-## Limits (v0.5.0-next)
+## Limits (v0.5.1-next)
 
 - Only the Supabase adapter exists. Database mode does not generate DDL migrations.
 - Index names come from their content (`idx_<table>_<columns>[_uniq]`); schemas from before

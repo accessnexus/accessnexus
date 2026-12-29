@@ -564,7 +564,7 @@ payload against a strict allowlist and stores no IP or user agent). It is not pa
 
 ## Status
 
-`v0.5.0-next` — current release on npm. Only the **Supabase** adapter exists. Ships as a single
+`v0.5.1-next` — current release on npm. Only the **Supabase** adapter exists. Ships as a single
 package (`accessnexus`). See the [CHANGELOG](CHANGELOG.md).
 
 ## License

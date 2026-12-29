@@ -1,8 +1,8 @@
 # Limits & roadmap
 
-What v0.5.0-next does not do, so you can plan around it, and what is planned next. Anything under [Roadmap](#roadmap) is **not available** today.
+What v0.5.1-next does not do, so you can plan around it, and what is planned next. Anything under [Roadmap](#roadmap) is **not available** today.
 
-## Current limits (v0.5.0-next)
+## Current limits (v0.5.1-next)
 
 | Area | Limit | What to do |
 | --- | --- | --- |
