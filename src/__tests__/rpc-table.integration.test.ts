@@ -6,7 +6,7 @@
 // the header of push.integration.test.ts for the docker + auth.jwt() setup).
 // The test DROPS every table, function and enum type in the public schema.
 
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -219,7 +219,10 @@ describe.skipIf(!DB_URL)('TABLE/SETOF rpcs, filtered SDK writes and policies.all
     // The SDK types the call: args required and typed, rows typed.
     const clientPath = findFile(cwd, 'client.ts')!;
     const typesPath = findFile(cwd, 'types.ts')!;
-    const fixture = mkdtempSync(join(resolve(__dirname, '../../node_modules/.cache'), 'accessnexus-rpc-table-'));
+    // A clean install has no node_modules/.cache.
+    const cacheDir = resolve(__dirname, '../../node_modules/.cache');
+    mkdirSync(cacheDir, { recursive: true });
+    const fixture = mkdtempSync(join(cacheDir, 'accessnexus-rpc-table-'));
     try {
       writeFileSync(join(fixture, 'package.json'), '{"type":"module"}');
       writeFileSync(join(fixture, 'client.ts'), readFileSync(clientPath, 'utf-8'));
