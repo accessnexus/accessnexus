@@ -34,6 +34,7 @@ export function qualifiedName(t: Pick<AuditTable, 'schema' | 'name'>): string {
 }
 
 function appliesToRole(p: AuditPolicy, role: AuditRole): boolean {
+  if (p.appliesTo) return p.appliesTo[role];
   if (p.roles.length === 0) return true;
   return p.roles.some((r) => r === 'public' || r === role);
 }

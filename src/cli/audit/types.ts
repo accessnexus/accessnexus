@@ -23,6 +23,8 @@ export interface AuditPolicy {
   cmd: PolicyCmd;
   /** Role names the policy applies to. Empty or containing "public" means everyone. */
   roles: string[];
+  /** API roles it reaches, role inheritance included, as Postgres decides it. Absent: derived from `roles`. */
+  appliesTo?: Record<AuditRole, boolean>;
   permissive: boolean;
   /** USING expression as returned by pg_policies.qual, null when absent. */
   using: string | null;

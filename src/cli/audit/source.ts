@@ -41,7 +41,13 @@ function grantCols(role: AuditRole): string {
 
 export const POLICIES_SQL = `
 SELECT schemaname AS schema_name, tablename AS table_name, policyname AS policy_name,
-       cmd, permissive, roles::text AS roles, qual, with_check
+       cmd, permissive, roles::text AS roles, qual, with_check,
+       ('public' = ANY(roles) OR EXISTS (
+         SELECT 1 FROM pg_catalog.pg_roles me JOIN pg_catalog.pg_roles r ON r.rolname = ANY(roles)
+         WHERE me.rolname = 'anon' AND pg_catalog.pg_has_role(me.oid, r.oid, 'USAGE'))) AS applies_anon,
+       ('public' = ANY(roles) OR EXISTS (
+         SELECT 1 FROM pg_catalog.pg_roles me JOIN pg_catalog.pg_roles r ON r.rolname = ANY(roles)
+         WHERE me.rolname = 'authenticated' AND pg_catalog.pg_has_role(me.oid, r.oid, 'USAGE'))) AS applies_authenticated
 FROM pg_catalog.pg_policies
 WHERE schemaname NOT LIKE 'pg\\_%' AND schemaname <> 'information_schema'
 ORDER BY schemaname, tablename, policyname`;
@@ -146,6 +152,9 @@ export function rowsToSnapshot(tableRows: Row[], policyRows: Row[], functionRows
       // An unknown command is widened to ALL: never narrower than reality (fail closed).
       cmd: (CMDS.includes(cmd) ? cmd : 'ALL') as PolicyCmd,
       roles: parseRoles(r.roles),
+      ...(r.applies_anon !== undefined && r.applies_authenticated !== undefined
+        ? { appliesTo: { anon: bool(r.applies_anon), authenticated: bool(r.applies_authenticated) } }
+        : {}),
       permissive: r.permissive === undefined ? true : bool(r.permissive) || r.permissive === 'PERMISSIVE',
       using: typeof r.qual === 'string' ? r.qual : null,
       withCheck: typeof r.with_check === 'string' ? r.with_check : null,
