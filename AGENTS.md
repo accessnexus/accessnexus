@@ -89,8 +89,8 @@ npm run build               # clean tsc build to dist/
 npm run typecheck           # tsc --noEmit for src/ and examples/
 npm run docs:snippets       # typecheck every ts snippet importing 'accessnexus' (llms.txt, README, docs/)
 npm run docs:dev            # docs site locally (docs:build fails on dead links)
-# Integration tests against a real Supabase Postgres (`node dist/cli/index.js test-db up` starts one
-# prepared on port 55439; see the file headers, and sdk.integration.test.ts for PostgREST):
+# Integration tests against a real Supabase Postgres (`node dist/cli/index.js test-db up --port 55439`
+# starts one prepared; the default port is 55433; see the file headers, and sdk.integration.test.ts for PostgREST):
 ACCESSNEXUS_TEST_DB_URL=postgres://postgres:postgres@127.0.0.1:55439/postgres npx vitest run integration
 ```
 

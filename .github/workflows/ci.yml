@@ -51,19 +51,6 @@ jobs:
     permissions:
       contents: read
 
-    services:
-      postgres:
-        image: ghcr.io/supabase/postgres:15.19.0.007
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 55439:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -77,33 +64,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Prepare Supabase auth stand-ins
-        run: |
-          docker exec ${{ job.services.postgres.id }} psql -U supabase_admin -d postgres -c "
-            CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS \$\$
-              SELECT coalesce(nullif(current_setting('request.jwt.claim', true), ''),
-                              nullif(current_setting('request.jwt.claims', true), ''))::jsonb \$\$;
-            GRANT EXECUTE ON FUNCTION auth.jwt() TO anon, authenticated;
-            CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS \$\$
-              SELECT coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),
-                              (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid \$\$;
-            ALTER ROLE authenticator WITH LOGIN PASSWORD 'postgres';
-            ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;"
-
-      - name: Prepare Supabase Realtime stand-ins
-        run: |
-          docker exec ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U supabase_admin -d postgres -c "
-            CREATE TABLE IF NOT EXISTS realtime.messages (
-              id uuid NOT NULL DEFAULT gen_random_uuid(), topic text NOT NULL, extension text NOT NULL,
-              payload jsonb, event text, private boolean DEFAULT false,
-              inserted_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
-            ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
-            CREATE OR REPLACE FUNCTION realtime.topic() RETURNS text LANGUAGE sql STABLE AS \$\$
-              SELECT nullif(current_setting('realtime.topic', true), '')::text \$\$;
-            GRANT USAGE ON SCHEMA realtime TO postgres, anon, authenticated;
-            GRANT SELECT, INSERT ON realtime.messages TO anon, authenticated;
-            GRANT EXECUTE ON FUNCTION realtime.topic() TO anon, authenticated;
-            ALTER TABLE realtime.messages OWNER TO postgres;"
+      # The same database users get: the image plus TEST_DB_STANDINS_SQL (npm ci built dist/).
+      - name: Start test database
+        run: node dist/cli/index.js test-db up --port 55439
 
       - name: Start PostgREST
         run: |
@@ -119,4 +82,4 @@ jobs:
         env:
           ACCESSNEXUS_TEST_DB_URL: postgres://postgres:postgres@127.0.0.1:55439/postgres
           ACCESSNEXUS_TEST_REST_URL: http://127.0.0.1:55440
-        run: npx vitest run push.integration realtime.integration sdk.integration saas-teams.integration migration-discard
+        run: npx vitest run integration migration-discard
