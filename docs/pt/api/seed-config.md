@@ -110,6 +110,7 @@ export default defineConfig({
 | --- | --- | --- | --- |
 | `schema` | `string` | `'./accessnexus.schema.ts'` | Arquivo de schema. `--schema` sobrescreve. |
 | `seed` | `string` | `'./accessnexus.seed.ts'` | Arquivo de seed para `seed` e `push --seed`. `seed --seed <path>` sobrescreve. |
+| `access` | `string` | `'./accessnexus.access.ts'` | Arquivo de [testes de acesso](/pt/guide/access-tests) do `simulate`. `simulate --access <path>` sobrescreve. |
 | `output.dir` | `string` | `'./generated'` | Pasta base para os padrões abaixo. |
 | `output.migrations` | `string` | `'{dir}/migrations'` | Arquivos SQL de migration e `.snapshot.json`. |
 | `output.policies` | `string` | `'{dir}/policies'` | Arquivos `<table>_rls.sql`. |

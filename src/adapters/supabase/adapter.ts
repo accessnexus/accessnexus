@@ -5,6 +5,7 @@
 
 import { baseType, isNullable, normalizeColumn } from '../../core/types/columns.js';
 import { primaryKeyColumns, singlePrimaryKey } from '../../core/types/schema.js';
+import { anonMayWrite, policyRoleFor } from '../../core/policy/roles.js';
 import type { RpcArg, RpcSetofReturn, RpcTableReturn } from '../../core/types/rpc.js';
 import type { ChannelDef, ChannelRule } from '../../core/types/realtime.js';
 import type { EdgeFunctionAuth, EdgeFunctionDef } from '../../core/types/edge-function.js';
@@ -2630,61 +2631,14 @@ export class SupabaseAdapter implements Adapter {
     ].join('\n');
   }
 
-  /**
-   * Postgres role a policy is granted `TO`. The predicate always decides; the
-   * role is defense in depth, so it is `authenticated` unless anonymous
-   * visitors are meant to pass:
-   * - `select`: `public` when some branch can be true without a signed-in user
-   *   (`policy.public()`, `policy.custom(...)`, a column-to-column
-   *   `matchesField`), so `any([custom('published'), isOwner(...)])` really is
-   *   readable by anon;
-   * - writes: `public` only when an explicit `policy.public()` decides it.
-   */
+  /** Postgres role a policy is granted `TO` (see `core/policy/roles.ts`, shared with the access simulator). */
   private policyRoleFor(op: PolicyOperation, rule: PolicyRule): 'public' | 'authenticated' {
-    const anon = op === 'select' ? this.anonMayRead(rule) : this.anonMayWrite(rule);
-    return anon ? 'public' : 'authenticated';
-  }
-
-  /** Can this rule (as a USING clause) be true for a request without a user? */
-  private anonMayRead(rule: PolicyRule): boolean {
-    switch (rule.kind) {
-      case 'public':
-      case 'custom':
-        return true;
-      case 'matches_field': {
-        const r = rule as any;
-        return !/\bauth\./i.test(String(r.fieldA)) && !/\bauth\./i.test(String(r.fieldB));
-      }
-      case 'any':
-        return (rule as any).rules.some((r: PolicyRule) => this.anonMayRead(r));
-      case 'all':
-        return (rule as any).rules.every((r: PolicyRule) => this.anonMayRead(r));
-      case 'with_check':
-        return this.anonMayRead((rule as any).using);
-      default:
-        return false;
-    }
+    return policyRoleFor(op, rule);
   }
 
   /** Does an explicit `policy.public()` let a request without a user write? */
   private anonMayWrite(rule: PolicyRule): boolean {
-    switch (rule.kind) {
-      case 'public':
-        return true;
-      case 'any':
-        return (rule as any).rules.some((r: PolicyRule) => this.anonMayWrite(r));
-      case 'all': {
-        // An explicit public() branch, and no branch that needs a signed-in user.
-        const rules = (rule as any).rules as PolicyRule[];
-        return rules.some((r) => this.anonMayWrite(r)) && rules.every((r) => this.anonMayRead(r));
-      }
-      case 'with_check': {
-        const wc = rule as any;
-        return this.anonMayWrite(wc.using) && this.anonMayRead(wc.check);
-      }
-      default:
-        return false;
-    }
+    return anonMayWrite(rule);
   }
 
   /** `Pick<T, required> & Partial<Pick<T, optional>>` for the Create type. */

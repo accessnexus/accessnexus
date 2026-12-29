@@ -31,6 +31,8 @@ import {
 import { runInit } from './init/index.js';
 import { runAudit, runAuditDiff } from './audit/run.js';
 import { runTelemetry } from './telemetry-command.js';
+import { renderAccessReport } from './simulate.js';
+import { checkAccessTests, runAccessTests, type AccessTestsDef } from '../simulate/index.js';
 import { findDestructiveStatements, findNotNullColumnAdds, type DestructiveStatement } from './destructive.js';
 import { TEST_DB_STANDINS_SQL } from '../testing/index.js';
 import { discardLastMigration, lastSnapshotMigration, resolveVersionedMigrations, schemaMatchesSnapshot } from './migrations.js';
@@ -66,9 +68,10 @@ import {
 
 const DEFAULT_SCHEMA_PATH = './accessnexus.schema.ts';
 const DEFAULT_SEED_PATH = './accessnexus.seed.ts';
+const DEFAULT_ACCESS_PATH = './accessnexus.access.ts';
 const CONFIG_FILES = ['accessnexus.config.ts', 'accessnexus.config.js', 'accessnexus.config.mjs'];
 
-type CommandName = 'init' | 'generate' | 'diff' | 'push' | 'seed' | 'validate' | 'migration' | 'test-db' | 'audit' | 'telemetry';
+type CommandName = 'init' | 'generate' | 'diff' | 'push' | 'seed' | 'validate' | 'simulate' | 'migration' | 'test-db' | 'audit' | 'telemetry';
 type CommandResult = Record<string, unknown>;
 
 const SCHEMA_FLAG = { kind: 'string', value: '<path>', description: 'Schema file (default: config.schema or ./accessnexus.schema.ts)' } as const;
@@ -137,6 +140,16 @@ export const COMMANDS: Readonly<Record<CommandName, { summary: string; flags: Fl
       output: OUTPUT_FLAGS.output,
     },
     examples: ['npx accessnexus validate', 'npx accessnexus validate --json', 'npx accessnexus validate --against-db --json'],
+  },
+  simulate: {
+    summary: 'Prove who can and cannot read/write each table from the schema alone (no database): runs accessnexus.access.ts, exit 1 when an expectation fails (CI gate)',
+    flags: {
+      schema: SCHEMA_FLAG,
+      access: { kind: 'string', value: '<path>', description: 'Access tests file (default: config.access or ./accessnexus.access.ts)' },
+      'allow-undecided': { kind: 'boolean', description: 'Do not fail on tests the simulation cannot decide without a database (they are still reported)' },
+      explain: { kind: 'boolean', description: 'Print the evaluated rule tree of every test, not only of the failing ones' },
+    },
+    examples: ['npx accessnexus simulate', 'npx accessnexus simulate --json', 'npx accessnexus simulate --explain'],
   },
   push: {
     summary: 'Apply the generated SQL to the database (refuses stale output and unconfirmed data loss)',
@@ -346,6 +359,8 @@ async function dispatch(name: CommandName, flags: ParsedFlags): Promise<CommandR
       return runDiff(flags);
     case 'validate':
       return runValidate(flags);
+    case 'simulate':
+      return runSimulate(flags);
     case 'push':
       return runPush(flags);
     case 'seed':
@@ -912,6 +927,7 @@ async function loadConfigWithSource(cliOpts: ParsedFlags): Promise<LoadedConfig>
   const config = defineConfig({
     schema: explicitSchema || DEFAULT_SCHEMA_PATH,
     seed: fileConfig?.seed,
+    access: fileConfig?.access,
     output: {
       dir: outputDir,
       migrations: folder('migrations'),
@@ -1218,6 +1234,63 @@ async function runValidate(opts: ParsedFlags): Promise<CommandResult> {
     issues: warnings,
     summary: { errors: 0, warnings: warnings.length },
   };
+}
+
+// ---- simulate ----
+
+const ACCESS_EXAMPLE =
+  "export default defineAccessTests(schema, { users: { alice: { id: '00000000-0000-4000-8000-000000000001' } }, "
+  + "tests: [{ as: 'anon', op: 'select', table: '<table>', row: { ... }, expect: 'deny' }] })";
+
+/**
+ * `simulate`: run the access tests against the schema, without a database. Exit 1 when an
+ * expectation fails, or when a test cannot be decided (unless --allow-undecided).
+ */
+async function runSimulate(opts: ParsedFlags): Promise<CommandResult> {
+  log(`\n${brand()} simulating access (no database)...\n`);
+
+  const { config } = await loadConfigWithSource(opts);
+  const accessPath = (opts.access as string) || config.access || DEFAULT_ACCESS_PATH;
+  const schema = await loadSchema(config.schema);
+  const base = { schemaPath: config.schema, accessPath };
+  assertSchemaValid(schema, base);
+
+  const absolute = resolve(process.cwd(), accessPath);
+  if (!existsSync(absolute)) {
+    throw new CliError('ACCESS_TESTS_NOT_FOUND', `Access tests file not found: ${accessPath}`, {
+      hint: `Create accessnexus.access.ts with \`${ACCESS_EXAMPLE}\`, pass --access <path>, or set "access" in accessnexus.config.ts.`,
+    });
+  }
+  const def = await loadModule(accessPath, 'Access tests file', 'ACCESS_TESTS');
+  const issues = checkAccessTests(schema, def);
+  if (issues.length > 0) {
+    throw new CliError('ACCESS_TESTS_INVALID', `Access tests file ${accessPath} has ${issues.length} error${issues.length === 1 ? '' : 's'}`, {
+      hint: 'Fix each error listed (path → what to change), then re-run `npx accessnexus simulate`.',
+      issues,
+      data: { ...base, issues },
+    });
+  }
+
+  const report = runAccessTests(schema, def as AccessTestsDef);
+  log(renderAccessReport(report, { explain: opts.explain === true }));
+  log('');
+
+  const result = { ...base, ...report };
+  const { failed, undecided } = report.summary;
+  if (failed > 0) {
+    throw new CliError('ACCESS_TESTS_FAILED', `${failed} access test${failed === 1 ? '' : 's'} failed: the schema does not grant or deny what the tests expect`, {
+      hint: 'Each failing result says which rule decided it (`reason`, `trace`). Fix the policy in the schema, or the expectation if the policy is right, then re-run.',
+      data: result,
+    });
+  }
+  if (undecided > 0 && opts['allow-undecided'] !== true) {
+    throw new CliError('ACCESS_TESTS_UNDECIDED', `${undecided} access test${undecided === 1 ? '' : 's'} could not be decided without a database`, {
+      hint: 'Set the missing columns in `row` (the reason names them). Rules with SQL the simulation does not evaluate (subqueries, functions) need a real '
+        + 'database: test them with `accessnexus/testing`, and pass --allow-undecided to keep this gate green.',
+      data: result,
+    });
+  }
+  return result;
 }
 
 // ---- push / seed ----

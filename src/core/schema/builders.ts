@@ -299,6 +299,9 @@ export interface DefineConfigOptions {
   /** Path to seed file (default: './accessnexus.seed.ts') */
   seed?: string;
 
+  /** Path to the access tests `accessnexus simulate` runs (default: './accessnexus.access.ts') */
+  access?: string;
+
   /** Output directories */
   output?: {
     /** Base output directory (default: './generated') */
@@ -371,7 +374,7 @@ export interface AccessNexusTarget {
 }
 
 /** Resolved config with all defaults applied */
-export type ResolvedConfig = Required<Pick<DefineConfigOptions, 'schema' | 'seed' | 'adapter'>> & {
+export type ResolvedConfig = Required<Pick<DefineConfigOptions, 'schema' | 'seed' | 'access' | 'adapter'>> & {
   output: Required<NonNullable<DefineConfigOptions['output']>>;
   adapterOptions?: Record<string, unknown>;
   targets?: Record<string, AccessNexusTarget>;
@@ -413,6 +416,7 @@ export function defineConfig(options: DefineConfigOptions): ResolvedConfig {
   return {
     schema: options.schema ?? './accessnexus.schema.ts',
     seed: options.seed ?? './accessnexus.seed.ts',
+    access: options.access ?? './accessnexus.access.ts',
     output: {
       dir,
       migrations: options.output?.migrations ?? `${dir}/migrations`,

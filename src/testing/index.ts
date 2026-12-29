@@ -4,6 +4,14 @@
 // how RLS answers (an error, or zero rows).
 // ============================================
 
+import { jwtClaims } from '../simulate/claims.js';
+
+// Access simulation (no database): the same questions, answered from the schema alone.
+export { checkAccessTests, createAccessSimulator, jwtClaims, runAccessTests, simulateAccess } from '../simulate/index.js';
+export type {
+  AccessCheck, AccessRequest, AccessSimulator, AccessTestIssue, AccessTestReport, AccessTestResult, AccessUser, AccessVerdict, SimulationWorld, TraceNode,
+} from '../simulate/index.js';
+
 /** A `pg` Pool (or anything with `connect()` returning a client). */
 export interface TestPool {
   connect(): Promise<TestClient>;
@@ -34,16 +42,7 @@ export async function asUser<T>(pool: TestPool, user: TestUser | null, fn: (db: 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const claims = user
-      ? {
-          sub: user.id,
-          role: 'authenticated',
-          aud: 'authenticated',
-          ...(user.email ? { email: user.email } : {}),
-          ...(user.appRole ? { app_metadata: { role: user.appRole } } : {}),
-          ...user.claims,
-        }
-      : { role: 'anon' };
+    const claims = jwtClaims(user);
     await client.query(`SET LOCAL ROLE ${user ? 'authenticated' : 'anon'}`);
     await client.query(
       `SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)`,
@@ -107,8 +106,8 @@ export async function expectDenied(db: TestClient, sql: string, params: readonly
 
 /**
  * SQL that makes the bare `supabase/postgres` image behave like a Supabase
- * project for RLS tests (run it as `supabase_admin`): `auth.uid()` / `auth.jwt()`
- * reading `request.jwt.claims` as GoTrue's versions do, `auth.users.email_confirmed_at`,
+ * project for RLS tests (run it as `supabase_admin`): `auth.uid()` / `auth.jwt()` /
+ * `auth.role()` / `auth.email()` reading `request.jwt.claims` as GoTrue's versions do, `auth.users.email_confirmed_at`,
  * a login for `authenticator` (PostgREST), and stand-ins for `realtime.messages` /
  * `realtime.topic()` (created by the Realtime service on a real project).
  */
@@ -120,6 +119,13 @@ GRANT EXECUTE ON FUNCTION auth.jwt() TO anon, authenticated;
 CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
   SELECT coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),
                   (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid $$;
+CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT coalesce(nullif(current_setting('request.jwt.claim.role', true), ''),
+                  (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role'))::text $$;
+CREATE OR REPLACE FUNCTION auth.email() RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT coalesce(nullif(current_setting('request.jwt.claim.email', true), ''),
+                  (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'email'))::text $$;
+GRANT EXECUTE ON FUNCTION auth.role(), auth.email() TO anon, authenticated;
 ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;
 ALTER ROLE authenticator WITH LOGIN PASSWORD 'postgres';
 CREATE TABLE IF NOT EXISTS realtime.messages (

@@ -363,12 +363,19 @@ writes are `TO public` only for an explicit `policy.public()`.
   `audit diff base.json head.json` catches access regressions, and the repository's GitHub Action
   (`uses: accessnexus/accessnexus@<tag>`, see `action.yml`) posts that diff on every pull request.
   Walkthrough: [Is your Supabase leaking?](https://accessnexus.github.io/accessnexus/guide/audit).
+- **Access tests, no database** — state who can and cannot do what in `accessnexus.access.ts`
+  (`defineAccessTests`); `npx accessnexus simulate` proves it from the schema alone in milliseconds
+  and exits 1 when a policy opens (or closes) something it should not: a CI gate with no Docker
+  and no secrets. Unknown SQL is reported as `undecided`, never guessed. The simulator is checked
+  against a real Postgres by the package's own tests.
+  Walkthrough: [Access tests](https://accessnexus.github.io/accessnexus/guide/access-tests).
 - **Testing RLS** — `npx accessnexus test-db up --push` (a disposable Supabase Postgres in Docker)
-  and `accessnexus/testing` (`asUser`, `asAnon`, `sqlState`, `affectedRows`, `expectDenied`).
+  and `accessnexus/testing` (`asUser`, `asAnon`, `sqlState`, `affectedRows`, `expectDenied`), for
+  what the simulator does not run: RPCs, custom triggers, constraints.
 - **Migrations with data** — `NOT_NULL_COLUMN_ADDED` / `NOT_NULL_ON_NON_EMPTY_TABLE` before a
   required column breaks a push, `migration data <name>` (backfill migrations applied in order),
   `migration discard` (replace a migration no database applied), `validate --against-db`.
-- **`defineConfig`** (`accessnexus.config.ts`) — `schema`, `seed`, `output.{dir,migrations,policies,triggers,rpcs,sdk,functions}`, `adapter` (default `supabase`), `adapterOptions`, `naming.policyPrefix` (default `accessnexus`), `generate.{sqlOnly,sdkOnly}`, `targets` (for `--target`).
+- **`defineConfig`** (`accessnexus.config.ts`) — `schema`, `seed`, `access`, `output.{dir,migrations,policies,triggers,rpcs,sdk,functions}`, `adapter` (default `supabase`), `adapterOptions`, `naming.policyPrefix` (default `accessnexus`), `generate.{sqlOnly,sdkOnly}`, `targets` (for `--target`).
 - **`defineSeed`** — manual `defineSeed(schema, data)` or Database-mode `defineSeed<DB>(data)`.
   Users referenced through `auth.users` FKs are created with a random password
   (`ACCESSNEXUS_SEED_PASSWORD` to choose one locally); hosted Supabase needs `--allow-remote-seed`.
@@ -383,7 +390,7 @@ package is designed for that:
   code. Point your agent at it.
 - **`accessnexus init`** writes a marked `<!-- accessnexus:start -->` block into the project's
   `AGENTS.md` (and a pointer in `CLAUDE.md` if present) telling agents the rules: the schema is
-  the source of truth, never edit generated SQL, `validate → diff → generate`, dry-run before
+  the source of truth, never edit generated SQL, `validate → diff → generate`, `simulate` when the project has access tests, dry-run before
   `push`, never `--allow-destructive`/`--seed` without the user's OK. Re-running replaces the
   block in place; `--no-agents` skips it.
 - **Never blocks on a prompt**: without a TTY every command runs non-interactively;
@@ -436,6 +443,8 @@ Commands:
   diff        Show what generate would change (no writes); --check exits 1 if stale;
               --against-db: what push would change in the live database (rolled back)
   validate    Check the schema for errors without writing anything
+  simulate    Run the access tests (accessnexus.access.ts) against the schema, no database;
+              exit 1 when an expectation fails. --access <path>, --allow-undecided, --explain
   push        Apply generated SQL (refuses stale output and unconfirmed data loss)
   audit       Read-only access audit of a live database (access matrix + holes); exit 1 on a critical
               exposure. --project-ref + SUPABASE_ACCESS_TOKEN, or --db-url
@@ -502,9 +511,10 @@ RPCs, seed, soft delete, enums, references). Its generated output lives in
 ```
 src/core/       schema/policy/permissions/trigger/rpc/seed builders + types
 src/adapters/   database adapters — currently supabase only (Adapter contract in core/types)
-src/cli/        the CLI (init / generate / diff / push / seed / validate)
+src/cli/        the CLI (init / generate / diff / push / seed / validate / simulate / audit)
+src/simulate/   access simulation: policy rules evaluated without a database (accessnexus simulate)
 src/__tests__/  vitest suites — the behavioral contract of the generators and the CLI
-examples/       reference schema + seed
+examples/       reference schema + seed; saas-teams/ (multi-tenant schema + its access tests)
 generated/      committed generated output
 docs/           landing page (index.html)
 ```

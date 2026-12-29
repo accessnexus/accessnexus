@@ -47,6 +47,11 @@ Rules:
   2. \`npx accessnexus diff --json\` — review the SQL that will change (before generate:
      diff compares the schema with the files on disk, so it is empty right after generate)
   3. \`npx accessnexus generate --json\` — writes the SQL and the SDK
+- Who can and cannot do what is stated in \`accessnexus.access.ts\` (when the project has one):
+  \`npx accessnexus simulate --json\` proves it against the schema without a database and exits 1
+  when a policy no longer grants or denies what a test expects. Run it after \`validate\`, add
+  tests for new tables and policies, and never change an \`expect: 'deny'\` to make it pass
+  without the user's explicit OK: that failure is a leak.
 - \`npx accessnexus push\` changes the real database. Before ANY push run
   \`npx accessnexus diff --against-db --json\` (or \`npx accessnexus push --dry-run --json\`): it
   rehearses the push against the live database in a rolled-back transaction and lists what

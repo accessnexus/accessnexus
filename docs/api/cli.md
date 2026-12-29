@@ -11,6 +11,7 @@ npx accessnexus <command> --help
 | --- | --- | --- |
 | [`init`](#init) | Set up AccessNexus in a project (schema, config, SDK wrappers, AGENTS.md) | only with introspection (read-only) |
 | [`validate`](#validate) | Check the schema without writing anything | only with `--against-db` (rolled back) |
+| [`simulate`](#simulate) | Run the access tests against the schema: who can and cannot do what | no |
 | [`diff`](#diff) | Show what `generate` would change, without writing | no |
 | [`generate`](#generate) | Write migrations, RLS policies, triggers, RPCs and the typed SDK | no |
 | [`push`](#push) | Apply the generated SQL to the database | yes |
@@ -50,6 +51,7 @@ Accepted by every command.
 | --- | --- |
 | Schema file | `--schema` > `config.schema` > `./accessnexus.schema.ts` |
 | Seed file (`seed`) | `--seed <path>` > `config.seed` > `./accessnexus.seed.ts` |
+| Access tests file (`simulate`) | `--access <path>` > `config.access` > `./accessnexus.access.ts` |
 | Output folders | `--output <dir>` (every category under `<dir>`, config folders ignored) > `config.output.<category>` > `config.output.dir/<category>` > `./generated/<category>` |
 | Policy prefix | `config.adapterOptions.policyPrefix` > `--prefix` > `config.naming.policyPrefix` > `accessnexus` |
 | SQL / SDK only | `--sql-only` / `--sdk-only` or `config.generate.sqlOnly` / `sdkOnly`; passing both flags is `INVALID_FLAGS` |
@@ -97,6 +99,32 @@ Exits `1` with `SCHEMA_VALIDATION_FAILED` when any issue has severity `error`; w
 
 ```bash
 npx accessnexus validate --against-db --json
+```
+
+## simulate
+
+Run the access tests (`accessnexus.access.ts`) against the schema, without a database: each test is one API request by one user on one row, and the simulator answers from the policy rules whether RLS allows it. Guide: [Access tests](/guide/access-tests).
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--schema <path>` | string | `config.schema` or `./accessnexus.schema.ts` | Schema file. |
+| `--access <path>` | string | `config.access` or `./accessnexus.access.ts` | Access tests file (default export of `defineAccessTests`). |
+| `--allow-undecided` | boolean | `false` | Do not fail on tests the simulation cannot decide without a database. They are still reported. |
+| `--explain` | boolean | `false` | Text output: print the evaluated rule tree of every test, not only of the failing ones. |
+
+The schema is validated first (`SCHEMA_VALIDATION_FAILED`). Then the command exits:
+
+| Exit | Code | When |
+| --- | --- | --- |
+| `0` | none | Every test got the expected answer. |
+| `1` | `ACCESS_TESTS_FAILED` | A test expected `deny` and the schema allows, or the reverse. Outranks undecided tests. |
+| `1` | `ACCESS_TESTS_UNDECIDED` | No test failed, but one could not be decided (a column missing from `row`, or SQL outside the evaluated subset) and `--allow-undecided` was not passed. |
+| `1` | `ACCESS_TESTS_NOT_FOUND`, `ACCESS_TESTS_INVALID`, `ACCESS_TESTS_LOAD_FAILED` | The file is missing, has errors (`issues` lists them with a `path`), or threw while loading. |
+
+On `ACCESS_TESTS_FAILED` and `ACCESS_TESTS_UNDECIDED` the JSON still carries the full report (`summary`, `results`, `untested`).
+
+```bash
+npx accessnexus simulate --json
 ```
 
 ## generate
@@ -385,7 +413,7 @@ Colors are off when stdout is not a TTY, with `NO_COLOR`, and always with `--jso
 | Code | Meaning |
 | --- | --- |
 | `0` | Success. |
-| `1` | User-fixable error: bad flag, missing file, schema error, missing database URL, unreachable database, SQL rejected, stale output, destructive migration without `--allow-destructive`, failed seed, Docker missing for `test-db`, a critical exposure found by `audit`. Read `error.hint`. |
+| `1` | User-fixable error: bad flag, missing file, schema error, missing database URL, unreachable database, SQL rejected, stale output, destructive migration without `--allow-destructive`, failed seed, Docker missing for `test-db`, a critical exposure found by `audit`, a failed or undecided access test in `simulate`. Read `error.hint`. |
 | `2` | Internal error (`INTERNAL_ERROR`): an AccessNexus bug. Re-run with `--verbose` and report the stack trace. |
 
 Error codes: [Errors](/api/errors).
@@ -547,6 +575,28 @@ interface SeedResult {
   applied: boolean;
   sql?: string;         // --dry-run
   durationMs?: number;  // when applied
+}
+
+interface SimulateResult {
+  ok: boolean;          // false for ACCESS_TESTS_FAILED / ACCESS_TESTS_UNDECIDED (the fields below are still present)
+  command: 'simulate'; version: string;
+  schemaPath: string;
+  accessPath: string;
+  summary: { total: number; passed: number; failed: number; undecided: number };
+  results: Array<{
+    name: string;       // the test's name, or '<as> can|cannot <op> <table>'
+    as: string;         // 'anon' or a key of users (an array in `as` gives one result per user)
+    op: 'select' | 'insert' | 'update' | 'delete';
+    table: string;
+    expect: 'allow' | 'deny';
+    actual: 'allow' | 'deny' | 'undecided';
+    pass: boolean;      // actual === expect
+    denial?: 'error' | 'no_rows';  // for deny: error 42501, or zero rows without an error
+    reason: string;     // the clause and rule that decided
+    trace: string[];    // every clause evaluated and its rule tree, as indented text
+    notes: string[];    // caveats, e.g. triggers that are not simulated
+  }>;
+  untested: string[];   // '<table>.<op>' policies no test exercises
 }
 
 interface InitResult {

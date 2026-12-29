@@ -25,7 +25,7 @@ What v0.4.4-next does not do, so you can plan around it, and what is planned nex
 | Composite primary keys | `compositePrimaryKey` creates the key, but `softDelete` and the SDK's by-id helpers need a single `primaryKey`. | Use a single `id` key where you need them. |
 | Realtime | Postgres Changes filters take one column (a Realtime limit); DELETE events are not RLS-filtered and `old` holds only the primary key. Channel topics have at most one trailing parameter, and Broadcast payloads are untyped. Policies on `realtime.messages` that `init --db-url` finds are listed, not imported. | Filter the rest on the client; refetch rows by key; port imported channel policies to `channel()`. |
 | Edge Functions | Declared functions get wrappers, scaffolds, `verify_jwt` and SDK accessors; deploying is `supabase functions deploy`. Inputs are POST JSON only, and outputs are typed but not validated at runtime. A function removed from the schema keeps its folder. | Deploy with the Supabase CLI; delete removed function folders by hand. |
-| Verification | `validate` checks structure, not intent; it does not simulate access. `validate --against-db` only proves that Postgres accepts the SQL. | Test your policies against a real database with the [RLS test kit](/guide/testing), or with real users. |
+| Verification | `validate` checks structure, not intent, and `validate --against-db` only proves that Postgres accepts the SQL. [`simulate`](/guide/access-tests) proves who can and cannot reach a row from the RLS policies, the soft-delete guard and `lockColumns`; it does not run other triggers, constraints or RPCs, and leaves raw SQL outside its subset `undecided`. | Write [access tests](/guide/access-tests) for the access rules, and test RPCs, custom triggers and undecided rules against a real database with the [RLS test kit](/guide/testing). |
 | `diff --against-db` | Covers the managed tables and the functions the generated SQL defines or the managed triggers call, not other objects (enum types, extensions, other schemas). It reflects what `push` does: an applied migration or an unchanged policy/trigger/RPC file is skipped, so drift made directly in the database after a push is not undone by `push` and does not show in the plan. The rehearsal executes the SQL in a transaction, so it briefly takes the same locks a push would. | Run it before every push; for drift on a file push skips, change the schema so the file is regenerated. |
 
 ## Roadmap
@@ -35,7 +35,7 @@ What v0.4.4-next does not do, so you can plan around it, and what is planned nex
 | Supabase adapter, RLS/RBAC generator, CLI, typed SDK, `init` import | Shipped in v0.1.0 |
 | Firebase adapter (Firestore Security Rules, Cloud Functions, typed SDK) | Planned, not available |
 | Policy testing against a real Postgres (`accessnexus/testing`, `test-db`): see [Testing RLS](/guide/testing) | Shipped |
-| Access simulation without a database (prove a policy blocks what it should, as a CI gate) | Planned, not available |
+| Access simulation without a database (prove a policy blocks what it should, as a CI gate): see [Access tests](/guide/access-tests) | Shipped |
 | MCP server for coding agents | Planned, not available |
 
 Planned items have no release date. Follow the [CHANGELOG](https://github.com/accessnexus/accessnexus/blob/main/CHANGELOG.md) for what actually ships.

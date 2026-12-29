@@ -15,6 +15,9 @@ export type { TenantInvitationsOptions } from './core/tenancy/index.js';
 export { defineConfig, defineSchema, table } from './core/schema/index.js';
 export type { DefineConfigOptions, AccessNexusTarget, ResolvedConfig } from './core/schema/builders.js';
 export { defineSeed } from './core/seed/builders.js';
+export { defineAccessTests } from './simulate/tests.js';
+export type { AccessExpectation, AccessTestCase, AccessTestsDef, AccessTestsInput } from './simulate/tests.js';
+export type { AccessUser } from './simulate/claims.js';
 export { trigger } from './core/triggers/index.js';
 
 // Core types

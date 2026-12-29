@@ -1,6 +1,6 @@
 # Testando RLS {#testing-rls}
 
-O `validate` prova que o schema está bem formado; ele não prova que uma policy bloqueia o que deveria. Para isso, rode SQL como usuários reais da API contra um Postgres de verdade e confira como o RLS responde. O AccessNexus traz as duas peças:
+O `validate` prova que o schema está bem formado; ele não prova que uma policy bloqueia o que deveria. Os [testes de acesso](/pt/guide/access-tests) provam isso só com o schema, sem banco, e são o gate para rodar a cada mudança. Esta página é a outra metade: rode SQL como usuários reais da API contra um Postgres de verdade e confira como o RLS responde, o que também cobre o que o simulador não executa (RPCs, triggers custom, constraints, qualquer SQL cru). O AccessNexus traz as duas peças:
 
 - `accessnexus test-db up | down`: um Postgres Supabase local descartável no Docker, preparado para testes de RLS.
 - `accessnexus/testing`: um kit pequeno (`asUser`, `asAnon`, `sqlState`, `affectedRows`, `expectDenied`) que age como um usuário da API dentro de uma transação que sempre sofre rollback.
@@ -111,7 +111,7 @@ import { TEST_DB_STANDINS_SQL } from 'accessnexus/testing';
 export const preparationSql: string = TEST_DB_STANDINS_SQL;
 ```
 
-Ele define `auth.uid()` / `auth.jwt()` que leem `request.jwt.claims`, adiciona `auth.users.email_confirmed_at`, dá um login ao `authenticator` e cria substitutos para `realtime.messages` e `realtime.topic()` (um projeto real os recebe do serviço Realtime).
+Ele define `auth.uid()` / `auth.jwt()` / `auth.role()` / `auth.email()` que leem `request.jwt.claims`, adiciona `auth.users.email_confirmed_at`, dá um login ao `authenticator` e cria substitutos para `realtime.messages` e `realtime.topic()` (um projeto real os recebe do serviço Realtime).
 
 ## Uma suíte completa {#a-full-suite}
 

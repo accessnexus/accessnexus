@@ -16,6 +16,7 @@ O `init` escreve um bloco curto no `AGENTS.md` do projeto, o arquivo de instruç
 
 - `accessnexus.schema.ts` é a única fonte da verdade: nunca escreva migrations ou policies SQL à mão, nunca edite arquivos gerados;
 - depois de cada mudança no schema, rode `validate` → `diff` → `generate`, nessa ordem;
+- quando o projeto tem [testes de acesso](/pt/guide/access-tests), rode `simulate` depois do `validate`, adicione testes para tabelas e policies novas, e nunca mude um `expect: 'deny'` para ele passar sem o OK do usuário;
 - `push` altera o banco real: antes de qualquer push, rode `diff --against-db --json` (ou `push --dry-run --json`) e revise os `riskyChanges` com o usuário; só dê push quando o usuário pedir, e nunca adicione `--allow-destructive` ou `--seed` sem o OK explícito do usuário;
 - toda tabela que o app usa precisa de policies; use `policy.none()` para bloquear uma operação e nunca `enableRLS: false`;
 - roles de org/time são `{ scope: 'tenant', roles }`; `policy.hasRole` é uma role global do app;

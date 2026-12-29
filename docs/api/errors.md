@@ -113,6 +113,18 @@ With `push --seed`, any seed error keeps its own code, its message is prefixed w
 | `INIT_NEEDS_INPUT` | A question has no answer in non-interactive mode. | Pass the flag named in the hint. |
 | `INIT_DETECT_FAILED` | The project could not be detected (usually no `package.json`). | Run in the project root, `npm init -y`, or `init --yes` (creates a minimal `package.json`). |
 
+### Access tests
+
+| Code | Command | Meaning | Fix |
+| --- | --- | --- | --- |
+| `ACCESS_TESTS_FAILED` | `simulate` | A test expected `deny` and the schema allows (a leak), or expected `allow` and it denies. The JSON carries the full report. | Read `reason` and `trace` of each result with `pass: false`. Fix the policy; change the expectation only when it was wrong. |
+| `ACCESS_TESTS_UNDECIDED` | `simulate` | No test failed, but one could not be decided without a database: `row` leaves out a column a rule reads, or the rule has SQL outside the evaluated subset. | Set the column the `reason` names. For SQL the simulator does not evaluate, pass `--allow-undecided` and cover the rule with a [database test](/guide/testing). |
+| `ACCESS_TESTS_NOT_FOUND` | `simulate` | The access tests file does not exist. | Create `accessnexus.access.ts`, pass `--access <path>`, or set `access` in the config. |
+| `ACCESS_TESTS_INVALID` | `simulate` | The definition has errors; `issues` lists each with its `path`: `ACCESS_UNKNOWN_TABLE`, `ACCESS_UNKNOWN_COLUMN`, `ACCESS_UNKNOWN_USER` (not `'anon'` nor a key of `users`), `ACCESS_TEST_INVALID` (shape: unknown key, bad `op` or `expect`, a user id that is not a uuid, `changes` outside an update). | Fix each issue. |
+| `ACCESS_TESTS_LOAD_FAILED` | `simulate` | The file threw while loading, or imports a package that is not installed. | Fix the error in the file (`--verbose` for the stack). |
+
+Guide: [Access tests](/guide/access-tests).
+
 ### Audit
 
 | Code | Command | Meaning | Fix |

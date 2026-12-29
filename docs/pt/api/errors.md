@@ -113,6 +113,18 @@ Com `push --seed`, qualquer erro de seed mantém o próprio código, a mensagem 
 | `INIT_NEEDS_INPUT` | Uma pergunta ficou sem resposta no modo não interativo. | Passe a flag indicada no hint. |
 | `INIT_DETECT_FAILED` | Não foi possível detectar o projeto (geralmente falta o `package.json`). | Rode na raiz do projeto, `npm init -y`, ou `init --yes` (cria um `package.json` mínimo). |
 
+### Testes de acesso {#access-tests}
+
+| Código | Comando | Significado | Correção |
+| --- | --- | --- | --- |
+| `ACCESS_TESTS_FAILED` | `simulate` | Um teste esperava `deny` e o schema permite (um vazamento), ou esperava `allow` e ele nega. O JSON traz o relatório completo. | Leia `reason` e `trace` de cada resultado com `pass: false`. Corrija a policy; só mude a expectativa quando ela estava errada. |
+| `ACCESS_TESTS_UNDECIDED` | `simulate` | Nenhum teste falhou, mas algum não pôde ser decidido sem banco: `row` omite uma coluna que a regra lê, ou a regra tem SQL fora do subconjunto avaliado. | Preencha a coluna que o `reason` aponta. Para SQL que o simulador não avalia, passe `--allow-undecided` e cubra a regra com um [teste de banco](/pt/guide/testing). |
+| `ACCESS_TESTS_NOT_FOUND` | `simulate` | O arquivo de testes de acesso não existe. | Crie `accessnexus.access.ts`, passe `--access <path>` ou defina `access` na config. |
+| `ACCESS_TESTS_INVALID` | `simulate` | A definição tem erros; `issues` lista cada um com seu `path`: `ACCESS_UNKNOWN_TABLE`, `ACCESS_UNKNOWN_COLUMN`, `ACCESS_UNKNOWN_USER` (nem `'anon'` nem uma chave de `users`), `ACCESS_TEST_INVALID` (formato: chave desconhecida, `op` ou `expect` inválido, id de usuário que não é uuid, `changes` fora de um update). | Corrija cada issue. |
+| `ACCESS_TESTS_LOAD_FAILED` | `simulate` | O arquivo lançou exceção ao carregar, ou importa um pacote que não está instalado. | Corrija o erro no arquivo (`--verbose` mostra o stack). |
+
+Guia: [Testes de acesso](/pt/guide/access-tests).
+
 ### Audit
 
 | Código | Comando | Significado | Correção |

@@ -8,6 +8,10 @@ All notable changes to `accessnexus` are documented here. The format follows
 
 ### Changed
 
+- `test-db up` / `TEST_DB_STANDINS_SQL`: `auth.role()` and `auth.email()` now read
+  `request.jwt.claims` as GoTrue's versions do (the bare `supabase/postgres` image only reads the
+  legacy per-claim settings, so a policy calling them never matched under `asUser`). Recreate the
+  container (`test-db down`, `test-db up`) to get them.
 - `audit`: `FORCE_RLS_MISSING` is worded as informational (not an API exposure), and findings gain an optional `note` (JSON `note`, text line `note:`) so `fix` stays one line. The `FORCE_RLS_MISSING` note warns that FORCE also subjects the table owner to RLS: check SECURITY DEFINER functions, triggers and views owned by the owner that read the table, and test on a copy or staging first. `GRANTS_WITHOUT_POLICIES` notes to revoke only if nothing but the service role needs the grants. Ids and severities are unchanged.
 - `audit`: `FORCE_RLS_MISSING` is now `info` (anon/authenticated are not table owners, so it is not an API exposure); `--json` still lists it per table. Text output prints findings critical, high, medium, review, low, info under a count-by-severity line, groups a low/info finding that repeats on 4+ tables into one entry with the table names, and summarises "FORCE RLS off" once in a footer instead of on every matrix row (JSON `notes` unchanged).
 - `audit`: `UNCLASSIFIED_POLICY` shows the SQL expression (new JSON `expression`, whitespace collapsed, about 300 characters), the policy `roles` and the custom `functions` it calls (bodies are not inspected). Local output only; telemetry still sends finding ids and counts.
@@ -15,6 +19,36 @@ All notable changes to `accessnexus` are documented here. The format follows
 
 ### Added
 
+- `accessnexus simulate`: access simulation without a database, as a CI gate. `accessnexus.access.ts`
+  (`defineAccessTests(schema, { users, rows, tests })`, new export of `accessnexus`; path from
+  `--access` or the new `access` config option) states who can and cannot do what: each test is one
+  API request (`as`, `op`, `table`, `row`, `changes`, `returning`, `expect: 'allow' | 'deny'`).
+  The simulator answers from the policy rules, mirroring the generated SQL: the role each policy is
+  granted TO, USING on existing rows, WITH CHECK on written rows (`policy.withCheck` modes,
+  `definePermissions` pins), the SELECT policy a filtered UPDATE / DELETE also needs, deny-all
+  without policies, `enableRLS: false`, the soft-delete guard and `trigger.lockColumns` (with
+  `unless`). `policy.custom` / `matchesField` SQL is evaluated when it is logic over columns,
+  literals and the caller (`auth.uid()`, `auth.jwt()`, `auth.role()`, `auth.email()`); anything
+  else (subqueries, other functions, `now()`) makes the test `undecided`, never a guess. Exit 1
+  with `ACCESS_TESTS_FAILED` (an expectation is wrong) or `ACCESS_TESTS_UNDECIDED`
+  (`--allow-undecided` downgrades it); the report (`summary`, `results` with `reason` and `trace`,
+  `untested` policies) is in the `--json` output either way. `--explain` prints the rule tree of
+  passing tests too. Other new codes: `ACCESS_TESTS_NOT_FOUND`, `ACCESS_TESTS_INVALID` (issues
+  `ACCESS_UNKNOWN_TABLE`, `ACCESS_UNKNOWN_COLUMN`, `ACCESS_UNKNOWN_USER`, `ACCESS_TEST_INVALID`),
+  `ACCESS_TESTS_LOAD_FAILED`. Not simulated: other triggers (listed in a result's `notes`),
+  constraints, RPCs, Realtime channels, Edge Functions.
+- `accessnexus/testing`: `createAccessSimulator(schema, { rows })`, `simulateAccess`,
+  `runAccessTests`, `checkAccessTests` and `jwtClaims` (the claims `asUser` sets), to use the
+  simulator from a test runner.
+- A differential test (`src/__tests__/simulate.integration.test.ts`) runs every scenario of a
+  15-table schema through the simulator and through the generated SQL on a real Postgres, and
+  requires identical answers (allowed, denied with 42501, denied with zero rows).
+- `examples/saas-teams/accessnexus.access.ts`: the access rules of the multi-tenant example as
+  access tests.
+- Docs: guide "Access tests" (`docs/guide/access-tests.md`, Portuguese in
+  `docs/pt/guide/access-tests.md`, in the sidebar); `simulate` in the CLI reference, the error
+  codes, `defineConfig`, the CI recipe and `llms.txt`. The block `init` writes into `AGENTS.md`
+  tells agents to run `simulate` and never weaken an `expect: 'deny'` without the user's OK.
 - `audit`: the classifier treats `<col> = (SELECT <x> FROM <t> WHERE <t>.<c> = auth.uid() [AND column-literal filters])` (and the same behind `col IS NOT NULL AND ...`) as `own` for authenticated and `none` for anon, so these caller-owned policies stop raising `UNCLASSIFIED_POLICY`. OR, unknown functions, joins or several tables, negation and extra `auth.uid()` terms stay `unclassified`; a membership-looking table or column stays `tenant`.
 - `audit`: `UNCLASSIFIED_POLICY` gains `functionInfo` (`name`, `found`, `securityDefiner`, `usesAuthUid`, `definition` cut at about 300 characters) and a `catalog:` text line, from one extra read-only `pg_proc` query (modes A and B, only when an unclassified policy calls custom functions, at most 50, schema-qualified, no row data). The policy stays `unclassified`; reviewing the body is manual. Function bodies are never written to `--out` snapshots nor sent as telemetry.
 - `audit`: new scope `filtered` (every row matching a column filter: `is_active`, `status = 'published'`, `deleted_at IS NULL`, `= ANY (ARRAY[...])`, `IN (...)`), widening order none < own < tenant < filtered < all, shown as `read: filtered`. New findings `ANON_READ_FILTERED` (medium), `ANON_WRITE_FILTERED` (high) and `AUTHENTICATED_WRITE_FILTERED` (medium); in `audit diff` an anon-filtered new table counts as exposed. Column references mixed with unknown functions stay `unclassified`.

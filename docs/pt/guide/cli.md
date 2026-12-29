@@ -264,7 +264,7 @@ No Supabase, use a connection string do **Session pooler**. Bancos locais podem 
 
 ## Rode no CI {#run-it-in-ci}
 
-Duas checagens pegam a maioria dos erros antes do review: `validate` (o schema está correto) e `diff --check` (o SQL e o SDK commitados batem com o schema). Nenhuma das duas precisa de banco.
+Três checagens pegam a maioria dos erros antes do review: `validate` (o schema está correto), `simulate` (os [testes de acesso](/pt/guide/access-tests) continuam valendo: ninguém ganhou um acesso que não devia) e `diff --check` (o SQL e o SDK commitados batem com o schema). Nenhuma delas precisa de banco.
 
 ```yaml [.github/workflows/accessnexus.yml]
 name: accessnexus
@@ -286,11 +286,13 @@ jobs:
       - run: npm ci
       - name: Validate the schema
         run: npx accessnexus validate
+      - name: Access rules still hold   # precisa do accessnexus.access.ts
+        run: npx accessnexus simulate
       - name: Generated files are up to date
         run: npx accessnexus diff --check
 ```
 
-Quando o segundo passo falha, o log mostra os trechos desatualizados. A correção é sempre local: rode `npx accessnexus generate` e faça commit do resultado.
+Quando o último passo falha, o log mostra os trechos desatualizados. A correção é sempre local: rode `npx accessnexus generate` e faça commit do resultado.
 
 ::: tip SDK não commitado?
 O `diff --check` também compara o SDK. Se a pasta do SDK está no gitignore e é gerada no build, cheque só o SQL: `npx accessnexus diff --check --sql-only`.

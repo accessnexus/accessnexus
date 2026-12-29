@@ -16,6 +16,7 @@ Because it lives in `node_modules`, the agent always reads the reference for the
 
 - `accessnexus.schema.ts` is the single source of truth: never write SQL migrations or policies by hand, never edit generated files;
 - after every schema change, run `validate` → `diff` → `generate`, in that order;
+- when the project has [access tests](/guide/access-tests), run `simulate` after `validate`, add tests for new tables and policies, and never change an `expect: 'deny'` to make it pass without the user's OK;
 - `push` changes the real database: before any push, run `diff --against-db --json` (or `push --dry-run --json`) and review `riskyChanges` with the user; push only when the user asked, and never add `--allow-destructive` or `--seed` without the user's explicit OK;
 - every table the app uses needs policies; use `policy.none()` to block an operation and never `enableRLS: false`;
 - org/team roles are `{ scope: 'tenant', roles }`; `policy.hasRole` is a global app role;

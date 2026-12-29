@@ -40,8 +40,8 @@ performant. Treat the RLS/permission generators as the crown jewels.
 
 Public runtime API (from `src/index.ts`): `defineSchema`, `table`, `policy`, `definePermissions`,
 `trigger`, `rpc`, `channel`, `edgeFunction`, `defineEnum`, `tenantInvitations`, `defineSeed`, `defineConfig`,
-`SupabaseAdapter`; plus `accessnexus/testing` (RLS test kit: `asUser`, `asAnon`, `sqlState`, `affectedRows`,
-`expectDenied`). Two schema modes: **manual**
+`defineAccessTests`, `SupabaseAdapter`; plus `accessnexus/testing` (RLS test kit: `asUser`, `asAnon`, `sqlState`,
+`affectedRows`, `expectDenied`; and the access simulator: `createAccessSimulator`, `runAccessTests`). Two schema modes: **manual**
 (explicit `columns`) and **Database mode** (columns inferred from a Supabase `Database` type —
 detected when no table declares `columns`).
 
@@ -53,15 +53,18 @@ src/
     policy/      # 11 policy.* builders: isAuthenticated, public, none, isOwner, hasRole,
                  #   belongsTo, matchesField, custom, any, all, withCheck
   adapters/      # DB adapters — supabase only. Adapter contract in core/types.
+  simulate/      # access simulation without a database: sql.ts (SQL subset, fail closed), evaluate.ts
+                 #   (policy rules, three-valued), simulate.ts (one request: clauses in Postgres order),
+                 #   tests.ts (defineAccessTests, checks, report). Pure: no I/O.
   cli/           # CLI: index.ts (bin) → run.ts (commands, --json, exit codes), schema-check.ts
-                 #   (static checks), destructive.ts, diff.ts, migrations.ts, init/
+                 #   (static checks), destructive.ts, diff.ts, migrations.ts, simulate.ts (report text), init/
   __tests__/     # vitest suites: source of truth for generator + CLI behavior
                  #   (*.integration.test.ts run only with ACCESSNEXUS_TEST_DB_URL; sdk.integration
                  #   also needs ACCESSNEXUS_TEST_REST_URL — a PostgREST, see its header)
   testing/       # accessnexus/testing: RLS test kit + TEST_DB_STANDINS_SQL
 examples/        # fullstack-saas.schema.ts + seed — reference schema exercising all features;
                  #   saas-teams/ — multi-tenant schema from the field report (its RLS suite:
-                 #   src/__tests__/saas-teams.integration.test.ts)
+                 #   src/__tests__/saas-teams.integration.test.ts) and its access tests (accessnexus.access.ts)
 generated/       # committed generated output (migrations, policies, triggers, rpcs, sdk)
 docs/            # VitePress site (English at the root, Portuguese under docs/pt/); private
                  #   notes in docs/ are gitignored and excluded from the build
@@ -81,7 +84,7 @@ import specifiers in source. Runtime deps are lean: `esbuild` (loads the user's 
 npm install                 # install deps (prepare also builds dist/)
 npx vitest run              # run the suite (must stay green)
 npm run generate:example    # build + regenerate generated/ from accessnexus.config.ts (example schema)
-node dist/cli/index.js <cmd>  # CLI from a build: init | generate | diff | push | seed | validate | help
+node dist/cli/index.js <cmd>  # CLI from a build: init | generate | diff | push | seed | validate | simulate | help
 npm run build               # clean tsc build to dist/
 npm run typecheck           # tsc --noEmit for src/ and examples/
 npm run docs:snippets       # typecheck every ts snippet importing 'accessnexus' (llms.txt, README, docs/)
@@ -131,6 +134,13 @@ ACCESSNEXUS_TEST_DB_URL=postgres://postgres:postgres@127.0.0.1:55439/postgres np
   - Edge Function wrappers keep `withSupabase` checking credentials before the handler,
     `verify_jwt = true` unless `auth` accepts `'none'`, input validation before the handler,
     and a generic 500 (no internal error text) for unexpected exceptions.
+- **The access simulator must agree with the generated SQL.** `src/simulate/` re-implements what
+  the adapter emits (`ruleToSQL` / `ruleToCheckSQL`, the soft-delete guard, `lockColumns`) and
+  shares `core/policy/roles.ts` (the role a policy is granted TO) with it. Any change to policy
+  SQL, to those two triggers or to a `policy.*` builder needs the same change in the simulator,
+  and `simulate.integration.test.ts` (simulator vs real Postgres, must stay identical) run against
+  a test database. The simulator fails closed: what it cannot evaluate is `undecided`, never
+  allowed and never denied.
 - **Regression guard:** never emit a bare `auth.uid()` / `auth.jwt()` in policy SQL — always
   `(SELECT auth.uid())` (`wrapAuthCall` in the adapter; `UNWRAPPED_AUTH_CALL` warns on custom SQL
   and RPC bodies).

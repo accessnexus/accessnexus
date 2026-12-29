@@ -264,7 +264,7 @@ For Supabase, use the **Session pooler** connection string. Local databases may 
 
 ## Run it in CI
 
-Two checks catch most mistakes before review: `validate` (the schema is sound) and `diff --check` (the committed SQL and SDK match the schema). Neither needs a database.
+Three checks catch most mistakes before review: `validate` (the schema is sound), `simulate` (the [access tests](/guide/access-tests) still hold: nobody gained access they should not have) and `diff --check` (the committed SQL and SDK match the schema). None of them needs a database.
 
 ```yaml [.github/workflows/accessnexus.yml]
 name: accessnexus
@@ -286,11 +286,13 @@ jobs:
       - run: npm ci
       - name: Validate the schema
         run: npx accessnexus validate
+      - name: Access rules still hold   # needs accessnexus.access.ts
+        run: npx accessnexus simulate
       - name: Generated files are up to date
         run: npx accessnexus diff --check
 ```
 
-When the second step fails, the log shows the stale hunks. The fix is always local: run `npx accessnexus generate` and commit the result.
+When the last step fails, the log shows the stale hunks. The fix is always local: run `npx accessnexus generate` and commit the result.
 
 ::: tip SDK not committed?
 `diff --check` compares the SDK too. If your SDK folder is gitignored and generated at build time, check only the SQL: `npx accessnexus diff --check --sql-only`.
