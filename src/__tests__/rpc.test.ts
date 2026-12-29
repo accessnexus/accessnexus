@@ -109,7 +109,7 @@ describe('Supabase Adapter — RPC SQL Generation', () => {
     expect(sql).toContain('LANGUAGE plpgsql');
     expect(sql).toContain('SECURITY INVOKER');
     expect(sql).toContain('VOLATILE');
-    expect(sql).toContain('SET search_path = pg_catalog, public');
+    expect(sql).toContain('SET search_path = pg_catalog, public, pg_temp');
     expect(sql).toContain('BEGIN');
     expect(sql).toContain(`RETURN '{}';`);
     expect(sql).toContain('END;');

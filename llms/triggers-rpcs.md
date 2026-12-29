@@ -58,7 +58,7 @@ missing, so they never reveal other tenants' ids. `validate` warns `TENANT_PAREN
 for a tenant row pointing at another tenant-scoped table without `sameTenant` on that column.
 
 `trigger.auditLog` and `trigger.softDelete` functions are `SECURITY DEFINER` with
-`SET search_path = pg_catalog, public` and schema-qualified targets: the audit table keeps
+`SET search_path = pg_catalog, public, pg_temp` and schema-qualified targets: the audit table keeps
 `insert: policy.none()` (users cannot forge entries). A soft delete is authorized by the
 DELETE policy: the generated guard rejects any plain UPDATE by an API user that sets or
 clears the soft-delete column (so the UPDATE policy cannot be used to soft-delete or restore);
@@ -105,7 +105,7 @@ alias, a contradicting pair is `RPC_VOLATILITY_CONFLICT`). Declare read-only hel
 RLS policies `'stable'`: a VOLATILE function in a policy is re-evaluated per row instead of
 once per query. `set: { row_security: 'off', work_mem: '64MB' }` emits `SET key = 'value'`
 (keys must be GUC names, values strings, `INVALID_FUNCTION_SET` otherwise). `search_path`
-is always pinned to `pg_catalog, public`; a different `set.search_path` is ignored
+is always pinned to `pg_catalog, public, pg_temp`; a different `set.search_path` is ignored
 (`SEARCH_PATH_PINNED` warning). `trigger.custom` accepts the same `set`.
 
 ```ts

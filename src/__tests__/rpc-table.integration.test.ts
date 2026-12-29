@@ -35,7 +35,7 @@ CREATE POLICY own_update ON public.bookings FOR UPDATE TO authenticated USING ((
 
 CREATE FUNCTION public.get_client_bookings(p_client_id uuid)
 RETURNS TABLE(booking_id uuid, date_time timestamptz, services json, has_review boolean)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT b.id, b.date_time, b.services, b.reviewed FROM public.bookings b
   WHERE b.client_id = p_client_id AND p_client_id = (SELECT auth.uid())
 $$;

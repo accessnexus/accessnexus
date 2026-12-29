@@ -38,7 +38,7 @@ Colors are disabled when stdout is not a TTY or `NO_COLOR` is set.
     `ON DELETE`. Enum columns get AccessNexus's own enum type (`<table>_<column>_enum`).
   - **Functions (`--db-url`):** parameter defaults, volatility (`volatility`) and `SET` options
     (`set`, from `pg_proc.proconfig`).
-    - Every imported function is re-created with `SET search_path = pg_catalog, public`. Each one
+    - Every imported function is re-created with `SET search_path = pg_catalog, public, pg_temp`. Each one
       whose search_path changes (another value such as `'public'`, or none) gets a `// NOTE:`
       comment and is listed in `hardenedFunctions` (`--json`) — check its body schema-qualifies
       anything outside `public`.

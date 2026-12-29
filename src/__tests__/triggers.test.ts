@@ -117,7 +117,7 @@ describe('Supabase Adapter - Trigger SQL Generation', () => {
       // Function
       expect(sql).toContain('CREATE OR REPLACE FUNCTION accessnexus_profiles_updated_at_fn()');
       expect(sql).toContain('RETURNS TRIGGER');
-      expect(sql).toContain('SET search_path = pg_catalog, public');
+      expect(sql).toContain('SET search_path = pg_catalog, public, pg_temp');
       expect(sql).toContain('NEW.updated_at = NOW()');
       expect(sql).toContain('RETURN NEW');
       expect(sql).toContain('LANGUAGE plpgsql');
@@ -146,7 +146,7 @@ describe('Supabase Adapter - Trigger SQL Generation', () => {
       expect(sql).toContain('CREATE OR REPLACE FUNCTION accessnexus_posts_soft_delete_fn()');
       expect(sql).toContain('UPDATE public.posts SET deleted_at = NOW() WHERE id = OLD.id');
       expect(sql).toContain('SECURITY DEFINER');
-      expect(sql).toContain('SET search_path = pg_catalog, public');
+      expect(sql).toContain('SET search_path = pg_catalog, public, pg_temp');
       expect(sql).toContain('RETURN NULL');
       expect(sql).toContain('BEFORE DELETE ON posts');
       expect(sql).toContain('EXECUTE FUNCTION accessnexus_posts_soft_delete_fn()');
@@ -172,7 +172,7 @@ describe('Supabase Adapter - Trigger SQL Generation', () => {
       // inside the SECURITY DEFINER soft-delete function it is the owner.
       const guardFn = guard.slice(0, guard.indexOf('CREATE TRIGGER'));
       expect(guardFn).not.toContain('SECURITY DEFINER');
-      expect(guardFn).toContain('SET search_path = pg_catalog, public');
+      expect(guardFn).toContain('SET search_path = pg_catalog, public, pg_temp');
     });
 
     it('should use the correct primary key', () => {
@@ -245,7 +245,7 @@ describe('Supabase Adapter - Trigger SQL Generation', () => {
       expect(sql).toContain("USING ERRCODE = '42501', HINT = 'accessnexus:locked_column:tasks.' || 'org_id';");
       expect(sql).toContain('BEFORE UPDATE ON tasks');
       expect(sql).not.toContain('SECURITY DEFINER');
-      expect(sql).toContain('SET search_path = pg_catalog, public');
+      expect(sql).toContain('SET search_path = pg_catalog, public, pg_temp');
     });
 
     it('locks every column except the listed ones (and updatedAt columns), with an unless escape', () => {
@@ -285,7 +285,7 @@ describe('Supabase Adapter - Trigger SQL Generation', () => {
       expect(adapter.generateTriggers(schema())[0].content).not.toContain('SECURITY DEFINER');
       expect(adapter.generateTriggers(schema('invoker'))[0].content).not.toContain('SECURITY DEFINER');
       const definer = adapter.generateTriggers(schema('definer'))[0].content;
-      expect(definer).toContain('$$ LANGUAGE plpgsql\nSECURITY DEFINER\nSET search_path = pg_catalog, public;');
+      expect(definer).toContain('$$ LANGUAGE plpgsql\nSECURITY DEFINER\nSET search_path = pg_catalog, public, pg_temp;');
     });
 
     it('should generate custom function and trigger', () => {

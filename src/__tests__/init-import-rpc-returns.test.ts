@@ -9,7 +9,7 @@ import { defineSchema, policy, rpc, table } from '../index.js';
 
 const fn = (name: string, extra: Partial<IntrospectedFunction>): IntrospectedFunction => ({
   name, args: '', returns: 'integer', language: 'sql', security: 'invoker', volatility: 'stable',
-  config: { search_path: 'pg_catalog, public' }, body: 'SELECT 1', ...extra,
+  config: { search_path: 'pg_catalog, public, pg_temp' }, body: 'SELECT 1', ...extra,
 });
 
 const out = generateSchemaFromIntrospection({

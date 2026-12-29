@@ -10,7 +10,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_comments_updated_at ON comments;
 CREATE TRIGGER accessnexus_comments_updated_at
@@ -34,7 +34,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_comments_lock_columns ON comments;
 CREATE TRIGGER accessnexus_comments_lock_columns
@@ -51,7 +51,7 @@ BEGIN
           RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_comments_same_org_task ON comments;
 CREATE TRIGGER accessnexus_comments_same_org_task
@@ -67,7 +67,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_comments_soft_delete ON comments;
 CREATE TRIGGER accessnexus_comments_soft_delete
@@ -86,7 +86,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_comments_soft_delete_guard ON comments;
 CREATE TRIGGER accessnexus_comments_soft_delete_guard

@@ -10,7 +10,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_projects_updated_at ON projects;
 CREATE TRIGGER accessnexus_projects_updated_at
@@ -33,7 +33,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_projects_audit_log ON projects;
 CREATE TRIGGER accessnexus_projects_audit_log
@@ -57,7 +57,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_projects_lock_columns ON projects;
 CREATE TRIGGER accessnexus_projects_lock_columns
@@ -73,7 +73,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_projects_soft_delete ON projects;
 CREATE TRIGGER accessnexus_projects_soft_delete
@@ -92,7 +92,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_projects_soft_delete_guard ON projects;
 CREATE TRIGGER accessnexus_projects_soft_delete_guard

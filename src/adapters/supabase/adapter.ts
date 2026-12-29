@@ -2566,8 +2566,12 @@ export class SupabaseAdapter implements Adapter {
     return table.includes('.') ? table : `${this.options.schemaName}.${table}`;
   }
 
+  /**
+   * pg_temp goes last on purpose: left out, Postgres searches it FIRST for tables, so a
+   * caller's temporary table could shadow an unqualified name in a SECURITY DEFINER body.
+   */
   private functionSearchPathClause(): string {
-    return `SET search_path = pg_catalog, ${this.options.schemaName}`;
+    return `SET search_path = pg_catalog, ${this.options.schemaName}, pg_temp`;
   }
 
   /** UUID strategy for primary keys without a default (`'v4'` or `'v7'`). */

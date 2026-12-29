@@ -10,7 +10,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_tasks_updated_at ON tasks;
 CREATE TRIGGER accessnexus_tasks_updated_at
@@ -33,7 +33,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_tasks_audit_log ON tasks;
 CREATE TRIGGER accessnexus_tasks_audit_log
@@ -57,7 +57,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_tasks_lock_identity ON tasks;
 CREATE TRIGGER accessnexus_tasks_lock_identity
@@ -86,7 +86,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_tasks_assignee_scope ON tasks;
 CREATE TRIGGER accessnexus_tasks_assignee_scope
@@ -103,7 +103,7 @@ BEGIN
           RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_tasks_same_org_project ON tasks;
 CREATE TRIGGER accessnexus_tasks_same_org_project
@@ -120,7 +120,7 @@ BEGIN
           RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_tasks_validate_status_transition ON tasks;
 CREATE TRIGGER accessnexus_tasks_validate_status_transition

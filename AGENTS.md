@@ -108,7 +108,7 @@ npm run test:integration    # all of them on disposable Postgres 15 and 17 + Pos
   introduce nondeterminism (ordering, random ids) into the body.
 - **RLS correctness is non-negotiable.** Preserve these patterns when touching policy SQL:
   - `(SELECT auth.uid())` wrapped in a subquery (initPlan performance);
-  - `SECURITY DEFINER` + `SET search_path = pg_catalog, public` on helper functions;
+  - `SECURITY DEFINER` + `SET search_path = pg_catalog, public, pg_temp` on helper functions;
   - `ENABLE` **and** `FORCE ROW LEVEL SECURITY` on every table — a table without policies is
     deny-all (fail closed); only an explicit `enableRLS: false` skips RLS;
   - separate `USING` (read) vs `WITH CHECK` (write); UPDATE always has an explicit `WITH CHECK`,

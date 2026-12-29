@@ -19,7 +19,7 @@ function snap(...entries: Array<[PlanKind, string, Record<string, unknown>]>): C
 
 const fn = (props: Record<string, unknown> = {}) => ({
   returns: 'integer', language: 'sql', volatility: 'VOLATILE', securityDefiner: false, strict: false,
-  config: ['search_path=pg_catalog, public'], bodyHash: 'a', definition: 'CREATE FUNCTION ...', ...props,
+  config: ['search_path=pg_catalog, public, pg_temp'], bodyHash: 'a', definition: 'CREATE FUNCTION ...', ...props,
 });
 const pol = (props: Record<string, unknown> = {}) => ({
   command: 'SELECT', permissive: true, roles: ['authenticated'], using: '(owner_id = ( SELECT auth.uid() AS uid))', withCheck: null, ...props,
@@ -257,7 +257,7 @@ describe('captureSnapshot', () => {
           return { rows: [{ nspname: 'public', relname: 'notes', tgname: 't', tgtype: 2 | 1 | 4, tgenabled: 'O', tgfoid: 9, function: 'public.trg()', def: 'CREATE TRIGGER t BEFORE INSERT ON public.notes FOR EACH ROW WHEN ((new.body IS NOT NULL)) EXECUTE FUNCTION public.trg()' }] };
         }
         if (sql.includes('pg_catalog.pg_proc')) {
-          return { rows: [{ nspname: 'public', proname: 'trg', args: '', returns: 'trigger', lanname: 'plpgsql', provolatile: 'v', prosecdef: true, proisstrict: false, proconfig: ['search_path=pg_catalog, public'], body_hash: 'h', def: 'def', privileges: [] }] };
+          return { rows: [{ nspname: 'public', proname: 'trg', args: '', returns: 'trigger', lanname: 'plpgsql', provolatile: 'v', prosecdef: true, proisstrict: false, proconfig: ['search_path=pg_catalog, public, pg_temp'], body_hash: 'h', def: 'def', privileges: [] }] };
         }
         return { rows: [] };
       },
@@ -269,6 +269,6 @@ describe('captureSnapshot', () => {
     expect(s['trigger:public.notes.t'].props).toEqual({
       timing: 'BEFORE', events: ['INSERT'], level: 'ROW', when: '(new.body IS NOT NULL)', function: 'public.trg()', enabled: true,
     });
-    expect(s['function:public.trg()'].props).toMatchObject({ volatility: 'VOLATILE', securityDefiner: true, config: ['search_path=pg_catalog, public'] });
+    expect(s['function:public.trg()'].props).toMatchObject({ volatility: 'VOLATILE', securityDefiner: true, config: ['search_path=pg_catalog, public, pg_temp'] });
   });
 });

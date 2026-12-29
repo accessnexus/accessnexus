@@ -10,7 +10,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_organizations_updated_at ON organizations;
 CREATE TRIGGER accessnexus_organizations_updated_at
@@ -33,7 +33,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_organizations_audit_log ON organizations;
 CREATE TRIGGER accessnexus_organizations_audit_log
@@ -49,7 +49,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_organizations_add_owner_as_admin ON organizations;
 CREATE TRIGGER accessnexus_organizations_add_owner_as_admin
@@ -69,7 +69,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_organizations_lock_columns ON organizations;
 CREATE TRIGGER accessnexus_organizations_lock_columns

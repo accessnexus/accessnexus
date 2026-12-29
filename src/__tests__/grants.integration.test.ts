@@ -22,18 +22,18 @@ CREATE TABLE public.members (org_id uuid NOT NULL REFERENCES public.orgs(id), us
 
 -- Helper called by a TO public policy; anon can execute it only via PUBLIC.
 CREATE FUNCTION public.is_member(p_org uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
-  SET search_path = pg_catalog, public
+  SET search_path = pg_catalog, public, pg_temp
   AS $$ SELECT EXISTS (SELECT 1 FROM public.members m WHERE m.org_id = p_org AND m.user_id = (SELECT auth.uid())) $$;
 REVOKE EXECUTE ON FUNCTION public.is_member(uuid) FROM anon, authenticated;
 
 -- Same shape; the maintainer decides it should not stay public (allowAnon removed).
 CREATE FUNCTION public.open_stats() RETURNS bigint LANGUAGE sql STABLE SECURITY DEFINER
-  SET search_path = pg_catalog, public AS $$ SELECT count(*) FROM public.orgs $$;
+  SET search_path = pg_catalog, public, pg_temp AS $$ SELECT count(*) FROM public.orgs $$;
 REVOKE EXECUTE ON FUNCTION public.open_stats() FROM anon, authenticated;
 
 -- Maintenance function neither anon nor authenticated could execute.
 CREATE FUNCTION public.admin_reset() RETURNS integer LANGUAGE sql SECURITY DEFINER
-  SET search_path = pg_catalog, public AS $$ SELECT 1 $$;
+  SET search_path = pg_catalog, public, pg_temp AS $$ SELECT 1 $$;
 REVOKE EXECUTE ON FUNCTION public.admin_reset() FROM PUBLIC, anon, authenticated;
 
 ALTER TABLE public.orgs ENABLE ROW LEVEL SECURITY;

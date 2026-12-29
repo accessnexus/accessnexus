@@ -10,7 +10,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_profiles_updated_at ON profiles;
 CREATE TRIGGER accessnexus_profiles_updated_at

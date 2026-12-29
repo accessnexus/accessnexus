@@ -148,7 +148,7 @@ describe.skipIf(!DB_URL)('live change plan against a real Supabase Postgres', ()
       command: 'SELECT', roles: ['authenticated'], permissive: true,
     });
     expect(find(plan.json, 'function', 'public.note_count()').after).toMatchObject({
-      volatility: 'VOLATILE', config: ['search_path=pg_catalog, public'], securityDefiner: false,
+      volatility: 'VOLATILE', config: ['search_path=pg_catalog, public, pg_temp'], securityDefiner: false,
     });
     expect(plan.json.riskyChanges).toEqual([]);
     expect(plan.json.wouldApply.length).toBeGreaterThan(0);

@@ -12,7 +12,7 @@ BEGIN
           RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 DROP TRIGGER IF EXISTS accessnexus_invitations_set_expiry ON invitations;
 CREATE TRIGGER accessnexus_invitations_set_expiry

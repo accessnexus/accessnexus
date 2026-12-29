@@ -58,7 +58,7 @@ describe('rpc set (function config)', () => {
     const sql = rpcSql({
       f: rpc({ returns: 'int', body: 'RETURN 1;', set: { work_mem: '64MB', row_security: 'off' } }),
     });
-    expect(sql).toContain("SET search_path = pg_catalog, public\nSET row_security = 'off'\nSET work_mem = '64MB'\nAS $$");
+    expect(sql).toContain("SET search_path = pg_catalog, public, pg_temp\nSET row_security = 'off'\nSET work_mem = '64MB'\nAS $$");
   });
 
   it('quotes values through quoteLiteral (no injection)', () => {
@@ -68,11 +68,11 @@ describe('rpc set (function config)', () => {
 
   it('keeps the pinned search_path and ignores set.search_path (validate warns)', () => {
     const sql = rpcSql({ f: rpc({ returns: 'int', body: 'RETURN 1;', set: { search_path: 'public' } }) });
-    expect(sql).toContain('SET search_path = pg_catalog, public');
+    expect(sql).toContain('SET search_path = pg_catalog, public, pg_temp');
     expect(sql).not.toContain("SET search_path = 'public'");
     expect(issues({ f: rpc({ returns: 'int', body: 'RETURN 1;', set: { search_path: 'public' } }) }))
       .toContain('warning:SEARCH_PATH_PINNED:rpcs.f.set.search_path');
-    expect(issues({ f: rpc({ returns: 'int', body: 'RETURN 1;', set: { search_path: 'pg_catalog, public' } }) })).toEqual([]);
+    expect(issues({ f: rpc({ returns: 'int', body: 'RETURN 1;', set: { search_path: 'pg_catalog, public, pg_temp' } }) })).toEqual([]);
   });
 
   it('rejects invalid GUC names and non-string values', () => {
@@ -94,7 +94,7 @@ describe('trigger.custom set', () => {
       })],
     });
     const sql = adapter.triggerRuleToSQL(t.triggers![0], 'items', t);
-    expect(sql).toContain("$$ LANGUAGE plpgsql\nSET row_security = 'off'\nSET search_path = pg_catalog, public;");
+    expect(sql).toContain("$$ LANGUAGE plpgsql\nSET row_security = 'off'\nSET search_path = pg_catalog, public, pg_temp;");
   });
 });
 
@@ -122,8 +122,8 @@ describe('init import of volatility, proconfig and search_path', () => {
       hardened,
       tables: [{ name: 'items', columns: [], foreignKeys: [], uniqueColumns: [], policies: [], triggers: [trg] }],
       functions: [
-        fn('f_stable', { volatility: 'stable', config: { search_path: 'pg_catalog, public' } }),
-        fn('f_immutable', { volatility: 'immutable', config: { search_path: '"pg_catalog", "public"' } }),
+        fn('f_stable', { volatility: 'stable', config: { search_path: 'pg_catalog, public, pg_temp' } }),
+        fn('f_immutable', { volatility: 'immutable', config: { search_path: '"pg_catalog", "public", "pg_temp"' } }),
         fn('f_rowsec', { config: { search_path: 'public', row_security: 'off', work_mem: '64MB' } }),
         fn('f_none', {}),
       ],
@@ -131,13 +131,13 @@ describe('init import of volatility, proconfig and search_path', () => {
     expect(out).toContain("volatility: 'stable',");
     expect(out).toContain("volatility: 'immutable',");
     expect(out).toContain("set: { row_security: 'off', work_mem: '64MB' },");
-    expect(out).toContain("// NOTE: search_path was 'public'; generate pins SET search_path = pg_catalog, public");
-    expect(out).toContain('// NOTE: had no search_path; generate pins SET search_path = pg_catalog, public');
+    expect(out).toContain("// NOTE: search_path was 'public'; generate pins SET search_path = pg_catalog, public, pg_temp");
+    expect(out).toContain('// NOTE: had no search_path; generate pins SET search_path = pg_catalog, public, pg_temp');
     expect(out).toContain("        set: { row_security: 'off' },");
     expect(hardened).toEqual([
-      { kind: 'trigger', name: 'items.touch', from: null, to: 'pg_catalog, public' },
-      { kind: 'rpc', name: 'f_rowsec', from: 'public', to: 'pg_catalog, public' },
-      { kind: 'rpc', name: 'f_none', from: null, to: 'pg_catalog, public' },
+      { kind: 'trigger', name: 'items.touch', from: null, to: 'pg_catalog, public, pg_temp' },
+      { kind: 'rpc', name: 'f_rowsec', from: 'public', to: 'pg_catalog, public, pg_temp' },
+      { kind: 'rpc', name: 'f_none', from: null, to: 'pg_catalog, public, pg_temp' },
     ]);
     // The NOTE sits right above its rpc
     expect(out).toMatch(/\/\/ NOTE: search_path was 'public'[^\n]*\n\s+f_rowsec: rpc\(\{/);

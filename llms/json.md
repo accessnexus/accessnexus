@@ -242,7 +242,7 @@ export interface InitResult {
   installed?: string[]; // packages installed by --install
   files: Array<{ path: string; action: 'created' | 'updated' | 'skipped' }>;
   agents: null | { agentsMd: 'created' | 'updated' | 'unchanged'; claudeMd: 'updated' | 'unchanged' | 'absent' };
-  // --db-url: imported functions whose search_path generate pins to 'pg_catalog, public'
+  // --db-url: imported functions whose search_path generate pins to 'pg_catalog, public, pg_temp'
   // (from: the database value, null when it had none). name is `table.trigger` for triggers.
   hardenedFunctions?: Array<{ kind: 'rpc' | 'trigger'; name: string; from: string | null; to: string }>;
   // --db-url: definer functions anon could execute in the source (imported with allowAnon: true)

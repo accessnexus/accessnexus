@@ -87,7 +87,7 @@ export interface RpcDef {
    * Function configuration: `SET key = 'value'` clauses, e.g.
    * `{ row_security: 'off' }`. Keys are GUC names (`work_mem`,
    * `myapp.tenant`); each value is emitted as one quoted SQL literal.
-   * `search_path` is always pinned to `pg_catalog, <schema>` by the generator;
+   * `search_path` is always pinned to `pg_catalog, <schema>, pg_temp` by the generator;
    * a different `search_path` here is ignored (`validate` warns).
    */
   readonly set?: Readonly<Record<string, string>>;

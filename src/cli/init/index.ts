@@ -254,7 +254,7 @@ export async function runInit(options: InitOptions): Promise<Record<string, unkn
           }
           if (hardenedFunctions.length > 0) {
             info(`search_path hardened on ${hardenedFunctions.length} imported function${hardenedFunctions.length > 1 ? 's' : ''} `
-              + `(generate pins SET search_path = pg_catalog, public; see the // NOTE: comments in the schema):`);
+              + `(generate pins SET search_path = pg_catalog, public, pg_temp; see the // NOTE: comments in the schema):`);
             for (const h of hardenedFunctions) {
               info(`  ${h.kind} ${h.name}: ${h.from === null ? '(none)' : `'${h.from}'`} -> '${h.to}'`);
             }

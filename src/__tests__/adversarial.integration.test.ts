@@ -135,7 +135,7 @@ describe.skipIf(!DB_URL)('adversarial: guarantees under attack (real Postgres)',
              EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0) AS public
       FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prosecdef ORDER BY 1`);
     expect(rows.length).toBeGreaterThan(5);
-    expect(rows.filter((r: any) => !/search_path=pg_catalog, ?public/.test(r.config ?? '')).map((r: any) => r.name)).toEqual([]);
+    expect(rows.filter((r: any) => !/search_path=pg_catalog, public, pg_temp$|search_path=pg_catalog, public, pg_temp[",}]/.test(r.config ?? '')).map((r: any) => r.name)).toEqual([]);
     // Postgres refuses a direct call of a trigger function, whatever its grants.
     expect(rows.filter((r: any) => !r.trigger && r.public).map((r: any) => r.name)).toEqual([]);
     // anon may only execute the membership helper of a policy a visitor can pass (invitations by
@@ -161,6 +161,27 @@ describe.skipIf(!DB_URL)('adversarial: guarantees under attack (real Postgres)',
       await client.query(`INSERT INTO pg_temp.org_members VALUES ('${ORG_A}', '${CAROL}', 'owner')`);
       expect((await client.query(`SELECT * FROM public.tasks WHERE org_id = '${ORG_A}'`)).rowCount).toBe(0);
       expect((await client.query(`DELETE FROM public.projects WHERE org_id = '${ORG_A}'`)).rowCount).toBe(0);
+    } finally {
+      await client.end();
+    }
+  }, 90_000);
+
+  it('a temporary table does not shadow an unqualified name in a definer rpc()', async () => {
+    writeFileSync(join(cwd, 'accessnexus.schema.ts'), `import { defineSchema, table, policy, rpc } from '${SRC_INDEX}';
+export default defineSchema({ admins: table({ columns: { id: 'uuid', user_id: 'uuid' }, primaryKey: 'id', policies: { select: policy.none() } }) }, { rpcs: {
+  is_admin: rpc({ returns: 'boolean', language: 'sql', security: 'definer', body: 'SELECT EXISTS (SELECT 1 FROM admins WHERE user_id = (SELECT auth.uid()))' }),
+} });`);
+    expect((await cli('generate')).code).toBe(0);
+    expect((await cli('push')).json.error ?? null).toBeNull();
+    const client = new pg.Client({ connectionString: DB_URL });
+    await client.connect();
+    try {
+      await client.query(`SELECT set_config('request.jwt.claims', $1, false)`, [JSON.stringify({ sub: CAROL, role: 'authenticated' })]);
+      await client.query('SET ROLE authenticated');
+      await client.query('CREATE TEMP TABLE admins (id uuid, user_id uuid)');
+      await client.query('GRANT ALL ON pg_temp.admins TO PUBLIC');
+      await client.query(`INSERT INTO pg_temp.admins (user_id) VALUES ('${CAROL}')`);
+      expect((await client.query('SELECT is_admin() AS ok')).rows).toEqual([{ ok: false }]);
     } finally {
       await client.end();
     }

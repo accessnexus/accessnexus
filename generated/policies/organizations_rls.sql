@@ -10,7 +10,7 @@ CREATE OR REPLACE FUNCTION accessnexus_organizations_belongs_to_1_fn(p_value uui
 RETURNS boolean
 LANGUAGE sql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
   SELECT EXISTS (SELECT 1 FROM public.org_members WHERE org_id = p_value AND user_id = (SELECT auth.uid()));
 $$;
@@ -20,7 +20,7 @@ CREATE OR REPLACE FUNCTION accessnexus_organizations_belongs_to_2_fn(p_value uui
 RETURNS boolean
 LANGUAGE sql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
   SELECT EXISTS (SELECT 1 FROM public.org_members WHERE org_id = p_value AND user_id = (SELECT auth.uid()) AND role IN ('admin'));
 $$;

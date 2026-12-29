@@ -23,10 +23,10 @@ CREATE TABLE public.items (
 );
 
 CREATE FUNCTION public.f_stable() RETURNS integer LANGUAGE sql STABLE
-  SET search_path TO pg_catalog, public AS $$ SELECT count(*)::int FROM public.items $$;
+  SET search_path TO pg_catalog, public, pg_temp AS $$ SELECT count(*)::int FROM public.items $$;
 
 CREATE FUNCTION public.f_immutable(x integer) RETURNS integer LANGUAGE sql IMMUTABLE
-  SET search_path TO pg_catalog, public AS $$ SELECT x * 2 $$;
+  SET search_path TO pg_catalog, public, pg_temp AS $$ SELECT x * 2 $$;
 
 CREATE FUNCTION public.f_rowsec() RETURNS bigint LANGUAGE sql SECURITY DEFINER
   SET row_security TO 'off' SET work_mem TO '64MB' AS $$ SELECT count(*) FROM public.items $$;
@@ -118,9 +118,9 @@ describe.skipIf(!DB_URL)('function volatility / config round trip against a real
     expect(init.code).toBe(0);
     const hardened = init.json.hardenedFunctions as Array<{ kind: string; name: string; from: string | null; to: string }>;
     expect(hardened).toEqual(expect.arrayContaining([
-      { kind: 'rpc', name: 'f_pub', from: 'public', to: 'pg_catalog, public' },
-      { kind: 'rpc', name: 'f_rowsec', from: null, to: 'pg_catalog, public' },
-      { kind: 'trigger', name: 'items.items_note', from: null, to: 'pg_catalog, public' },
+      { kind: 'rpc', name: 'f_pub', from: 'public', to: 'pg_catalog, public, pg_temp' },
+      { kind: 'rpc', name: 'f_rowsec', from: null, to: 'pg_catalog, public, pg_temp' },
+      { kind: 'trigger', name: 'items.items_note', from: null, to: 'pg_catalog, public, pg_temp' },
     ]));
     expect(hardened.map((h) => h.name)).not.toContain('f_stable');
     expect(hardened.map((h) => h.name)).not.toContain('f_immutable');
@@ -131,7 +131,7 @@ describe.skipIf(!DB_URL)('function volatility / config round trip against a real
     expect(source).toContain("volatility: 'stable',");
     expect(source).toContain("volatility: 'immutable',");
     expect(source).toContain("set: { row_security: 'off', work_mem: '64MB' },");
-    expect(source).toContain("// NOTE: search_path was 'public'; generate pins SET search_path = pg_catalog, public");
+    expect(source).toContain("// NOTE: search_path was 'public'; generate pins SET search_path = pg_catalog, public, pg_temp");
     writeFileSync(schemaPath, source.replace("from 'accessnexus'", `from '${SRC_INDEX}'`));
 
     const validate = await cli('validate');
@@ -144,7 +144,7 @@ describe.skipIf(!DB_URL)('function volatility / config round trip against a real
     expect(push.code).toBe(0);
 
     const after = await procs();
-    const pinned = 'search_path=pg_catalog, public';
+    const pinned = 'search_path=pg_catalog, public, pg_temp';
     expect(after.f_stable).toEqual({ vol: 's', config: [pinned] });
     expect(after.f_immutable).toEqual({ vol: 'i', config: [pinned] });
     expect(after.f_rowsec).toEqual({ vol: 'v', config: ['row_security=off', pinned, 'work_mem=64MB'] });

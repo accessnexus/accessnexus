@@ -1516,12 +1516,12 @@ function checkFunctionSet(ctx: Ctx, path: string, set: unknown, owner: string): 
       });
       continue;
     }
-    if (key.toLowerCase() === 'search_path' && normalizeSearchPath(value) !== 'pg_catalog,public') {
+    if (key.toLowerCase() === 'search_path' && !['pg_catalog,public,pg_temp', 'pg_catalog,public'].includes(normalizeSearchPath(value))) {
       push(ctx, {
         severity: 'warning',
         code: 'SEARCH_PATH_PINNED',
         path: `${path}.${key}`,
-        message: `${owner}: search_path '${value}' is ignored; generated functions always use SET search_path = pg_catalog, public`,
+        message: `${owner}: search_path '${value}' is ignored; generated functions always use SET search_path = pg_catalog, public, pg_temp`,
         hint: 'Remove set.search_path and schema-qualify anything outside public in the body.',
       });
     }

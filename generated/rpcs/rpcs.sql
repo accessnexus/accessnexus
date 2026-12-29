@@ -20,7 +20,7 @@ RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY INVOKER
 VOLATILE
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
   RETURN (
@@ -53,7 +53,7 @@ RETURNS UUID
 LANGUAGE plpgsql
 SECURITY DEFINER
 VOLATILE
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
           v_invitation invitations%ROWTYPE;
@@ -110,7 +110,7 @@ RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY INVOKER
 VOLATILE
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
   RETURN (

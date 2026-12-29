@@ -18,7 +18,7 @@ export interface SchemaGenOptions {
   functions?: IntrospectedFunction[];
   /**
    * Collects every imported function whose search_path the generator will
-   * change (it always pins `pg_catalog, public`), for init's report.
+   * change (it always pins `pg_catalog, public, pg_temp`), for init's report.
    */
   hardened?: HardenedFunction[];
   /**
@@ -44,7 +44,7 @@ export interface HardenedFunction {
 }
 
 /** The search_path every generated function gets. */
-export const PINNED_SEARCH_PATH = 'pg_catalog, public';
+export const PINNED_SEARCH_PATH = 'pg_catalog, public, pg_temp';
 
 function samePath(a: string, b: string): boolean {
   const norm = (v: string) => v.split(',').map((p) => p.trim().replace(/^"(.*)"$/, '$1')).filter(Boolean).join(',');
