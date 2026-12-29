@@ -23,7 +23,7 @@ A partir de um único `accessnexus.schema.ts`:
 | Migrations | DDL com timestamp (`<timestamp>__init.sql`, depois `<timestamp>__changes.sql`) mais um `.snapshot.json` usado para calcular o próximo diff |
 | Policies de RLS | `ENABLE` + `FORCE ROW LEVEL SECURITY` em toda tabela, `USING` / `WITH CHECK` separados, `(SELECT auth.uid())` encapsulado, literais com escape seguro |
 | RBAC | `definePermissions` transforma papéis e tenants em policies, com write pins ligados por padrão |
-| Helpers de membership | Funções `SECURITY DEFINER` com `SET search_path = pg_catalog, public`, EXECUTE revogado de `PUBLIC` / `anon` |
+| Helpers de membership | Funções `SECURITY DEFINER` com `SET search_path = pg_catalog, public, pg_temp`, EXECUTE revogado de `PUBLIC` / `anon` |
 | Triggers | `updatedAt`, soft delete, audit log, `lockColumns` (congelamento de colunas) e PL/pgSQL customizado |
 | RPCs | Funções do Postgres tipadas; RPCs definer ficam fora do alcance de `anon`, a menos que você libere |
 | SDK tipado | `types.ts` + `client.ts` encapsulando o `supabase-js` com acessores por tabela |

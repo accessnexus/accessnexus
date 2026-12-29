@@ -59,7 +59,7 @@ CREATE OR REPLACE FUNCTION accessnexus_org_members_belongs_to_1_fn(p_value uuid)
 RETURNS boolean
 LANGUAGE sql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
   SELECT EXISTS (SELECT 1 FROM public.org_members WHERE org_id = p_value AND user_id = (SELECT auth.uid()));
 $$;
@@ -68,7 +68,7 @@ GRANT EXECUTE ON FUNCTION accessnexus_org_members_belongs_to_1_fn(uuid) TO authe
 ```
 
 - `SECURITY DEFINER` deixa uma policy em `org_members` consultar `org_members` sem reentrar no próprio RLS (sem recursão infinita).
-- `SET search_path = pg_catalog, public` e o `public.org_members` qualificado com o schema impedem que quem chama sombreie objetos pelo search path.
+- `SET search_path = pg_catalog, public, pg_temp` e o `public.org_members` qualificado com o schema impedem que quem chama sombreie objetos pelo search path.
 - O `EXECUTE` é revogado de `PUBLIC` e `anon`. Um helper usado por uma policy que também admite visitantes anônimos (`TO public`) é concedido a `anon` também, o que é seguro porque ele retorna false quando `auth.uid()` é null.
 
 ### Escritas são fixadas no `definePermissions` {#writes-are-pinned-in-definepermissions}
@@ -82,7 +82,7 @@ Os dois ficam ligados, a menos que você defina `pinOwnerOnCreate: false` ou `pi
 
 ### Funções de trigger e de RPC são reforçadas {#trigger-and-rpc-functions-are-hardened}
 
-- As funções de `trigger.auditLog` e `trigger.softDelete` são `SECURITY DEFINER` com `SET search_path = pg_catalog, public` e alvos qualificados com o schema. A tabela de auditoria mantém `insert: policy.none()`, então usuários não conseguem forjar entradas.
+- As funções de `trigger.auditLog` e `trigger.softDelete` são `SECURITY DEFINER` com `SET search_path = pg_catalog, public, pg_temp` e alvos qualificados com o schema. A tabela de auditoria mantém `insert: policy.none()`, então usuários não conseguem forjar entradas.
 - Um guard de soft delete rejeita um `UPDATE` comum de um usuário da API que define ou limpa a coluna de soft delete. Só o `DELETE`, julgado pela policy de delete, pode fazer soft delete de uma linha.
 - RPCs com `security: 'definer'` recebem `REVOKE EXECUTE ... FROM PUBLIC, anon` e um grant para `authenticated` e `service_role`, a menos que `allowAnon: true`.
 - Toda função gerada fixa o `search_path`.
@@ -189,7 +189,7 @@ Cada função declarada roda atrás do `withSupabase` (`@supabase/server`): uma 
 - **Código definer que você escreve.** RPCs e triggers `security: 'definer'` rodam com os direitos do dono. A segurança deles é exatamente tão boa quanto as checagens no corpo.
 - **SQL cru que você escreve.** `policy.custom()`, `lockColumns({ unless })` e corpos de RPC são emitidos literalmente.
 - **Objetos fora do schema.** Policies criadas no dashboard ou por outras migrations, funções que você escreveu à mão, storage buckets e outros schemas não são gerenciados. O Postgres combina policies permissivas com OR, então uma policy permissiva antiga continuaria concedendo acesso ao lado das geradas: nas tabelas que o schema gerencia, o `push` recusa com `FOREIGN_POLICIES` até você revisá-las e passar `--replace-foreign-policies`. Policies em tabelas fora do schema não são tocadas.
-- **Regras removidas do schema.** Na v0.5.1-next, o `push` recria as policies que o schema declara, mas não remove uma policy gerada cuja operação você tirou (por exemplo, apagar `delete:` das `policies` de uma tabela), e não remove triggers ou RPCs removidos. Para revogar acesso, defina a operação como `policy.none()` em vez de apagar a chave, ou remova o objeto antigo à mão.
+- **Regras removidas do schema.** Na v0.6.0-next, o `push` recria as policies que o schema declara, mas não remove uma policy gerada cuja operação você tirou (por exemplo, apagar `delete:` das `policies` de uma tabela), e não remove triggers ou RPCs removidos. Para revogar acesso, defina a operação como `policy.none()` em vez de apagar a chave, ou remova o objeto antigo à mão.
 - **Os grants padrão do Supabase.** Tabelas e RPCs invoker mantêm os grants padrão do Supabase (`anon` e `authenticated` podem chamá-las); é o RLS que protege as linhas lá dentro.
 - **Linhas com soft delete.** Elas continuam visíveis pelo RLS; só o SDK as filtra. Adicione `deleted_at IS NULL` ao `select` se leituras diretas pela API não devem vê-las.
 - **Deletes no Realtime.** O Supabase não aplica RLS a eventos DELETE: todo assinante de uma tabela publicada os recebe, só com a primary key. Não codifique segredos em primary keys de tabelas publicadas.

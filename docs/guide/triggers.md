@@ -14,7 +14,7 @@ Triggers run logic inside Postgres when a row is written. AccessNexus ships pres
 | `trigger.memberOfTenant({ column, tenant, tenantColumn?, name? })` | `BEFORE INSERT OR UPDATE` | The writing user |
 | `trigger.onAuthUserCreated({ columns, name? })` | `AFTER INSERT` on `auth.users` | Function owner (`SECURITY DEFINER`) |
 
-Every generated function has `SET search_path = pg_catalog, public`. Triggers are named `<prefix>_<table>_<name>` and their functions add `_fn`, e.g. `accessnexus_projects_updated_at` and `accessnexus_projects_updated_at_fn()`. The file replaces them in place on every push.
+Every generated function has `SET search_path = pg_catalog, public, pg_temp`. Triggers are named `<prefix>_<table>_<name>` and their functions add `_fn`, e.g. `accessnexus_projects_updated_at` and `accessnexus_projects_updated_at_fn()`. The file replaces them in place on every push.
 
 ## Why triggers: RLS cannot restrict columns
 
@@ -58,7 +58,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 CREATE TRIGGER accessnexus_notes_updated_at
   BEFORE UPDATE ON notes
@@ -88,7 +88,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 ```
 
 A guard trigger is generated with it. It rejects any plain UPDATE by an API user that sets or clears the column:
@@ -105,7 +105,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 ```
 
 So the **DELETE policy** decides who may soft-delete, and the UPDATE policy cannot be used to delete or restore. The function is `SECURITY DEFINER` because the inner UPDATE must not depend on the user's UPDATE policy; its target is schema-qualified. Restore rows with the service role or a `security: 'definer'` RPC.
@@ -170,7 +170,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 ```
 
 ### The audit table contract
@@ -230,7 +230,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 ```
 
 Freeze owner, creator and tenant columns on every table where users may update rows. The UPDATE rule only checks that the new row still passes it: when the rule has several branches ("the owner OR an org admin"), an org admin may rewrite `created_by`, and someone who administers two orgs may move a row between them. The lock closes both.

@@ -70,7 +70,7 @@ RETURNS <TYPE>
 LANGUAGE <language>
 SECURITY <INVOKER|DEFINER>
 <VOLATILE|STABLE|IMMUTABLE>
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 SET <key> = '<value>'   -- one per `set` entry, sorted by key
 AS $$
 <body>

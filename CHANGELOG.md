@@ -6,6 +6,53 @@ All notable changes to `accessnexus` are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0-next] - 2026-12-29
+
+**Upgrading:** run `npx accessnexus generate`, review the diff and push. Every generated function is
+re-created once with the new `search_path`, so `diff --against-db` lists each one as
+`function_config_changed` on that first push. Applied migrations are not touched, so an existing `accessnexus_uuidv7()` keeps the old
+path; it runs as the caller and reads no table.
+
+### Security
+
+- Generated functions now pin `SET search_path = pg_catalog, public, pg_temp`. Without `pg_temp`,
+  Postgres searches it first for tables, so a caller able to run SQL (not through the REST API)
+  could shadow an unqualified table name in the body of a `security: 'definer'` RPC or trigger with
+  a temporary table. The helpers AccessNexus writes were not affected: their names are qualified.
+- `init --db-url` imported less restriction than the database had when a `RESTRICTIVE` policy was
+  granted to a role that `authenticated` or `anon` inherits: the policy was skipped, so the imported
+  rules could let users reach rows it hid. The import now asks Postgres which API roles each policy
+  applies to. If you imported a project whose policies name such a role, compare the `skipped`
+  comments in `accessnexus.schema.ts` with the original policies.
+- `init` wrote table, column, constraint, function and policy names from the database into
+  `accessnexus.schema.ts` unescaped, so a crafted name (for example a policy name with a line break)
+  ran as code on the next command. Names are now quoted, and comments stay on one line.
+- `audit` reported `none` for access `anon` or `authenticated` get through a policy granted to an
+  inherited role. It now reports that access; a snapshot comparison can show it as widened once.
+
+### Changed
+
+- `push --dry-run`: new `preflightStatus` (`passed`, `blocked`, `not_verified`) and `preflightError`.
+  `wouldRefuse` is now `true` unless the rehearsal ran and passed. Before, a dry run that could not
+  reach the database (or found another push running) answered `wouldRefuse: false`, and the reason
+  was only in the log. **A dry run without a database URL now also answers `wouldRefuse: true`**
+  (`not_verified`); the exit code is still 0.
+- `init --db-url` adds a `NOTE:` comment when an imported write rule may have allowed anonymous
+  users, who are denied unless the rule has `policy.public()`.
+
+### Fixed
+
+- The editor docs of `table()` and `policy` said a table without `policies` is public. It is
+  deny-all (RLS on); only `enableRLS: false` leaves it open.
+- Docs: `bigint` / `numeric` precision in the SDK is listed under limits.
+
+### Internal
+
+- `npm run test:integration` runs every integration suite on disposable Postgres 15 and 17 and fails
+  when a test is skipped. CI runs it per version, and `npm publish` runs it before publishing.
+- New adversarial suite: `SECURITY DEFINER` hijacking, tenant isolation over every table and
+  operation, `policy.custom()` precedence, and access before and after importing complex policies.
+
 ## [0.5.1-next] - 2026-12-29
 
 ### Fixed

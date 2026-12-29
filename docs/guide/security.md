@@ -59,7 +59,7 @@ CREATE OR REPLACE FUNCTION accessnexus_org_members_belongs_to_1_fn(p_value uuid)
 RETURNS boolean
 LANGUAGE sql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
   SELECT EXISTS (SELECT 1 FROM public.org_members WHERE org_id = p_value AND user_id = (SELECT auth.uid()));
 $$;
@@ -68,7 +68,7 @@ GRANT EXECUTE ON FUNCTION accessnexus_org_members_belongs_to_1_fn(uuid) TO authe
 ```
 
 - `SECURITY DEFINER` lets a policy on `org_members` consult `org_members` without re-entering its own RLS (no infinite recursion).
-- `SET search_path = pg_catalog, public` and the schema-qualified `public.org_members` stop a caller from shadowing objects through their search path.
+- `SET search_path = pg_catalog, public, pg_temp` and the schema-qualified `public.org_members` stop a caller from shadowing objects through their search path.
 - `EXECUTE` is revoked from `PUBLIC` and `anon`. A helper used by a policy that also admits anonymous visitors (`TO public`) is granted to `anon` too, which is safe because it returns false when `auth.uid()` is null.
 
 ### Writes are pinned in `definePermissions`
@@ -82,7 +82,7 @@ Both stay on unless you set `pinOwnerOnCreate: false` or `pinTenant: false`. See
 
 ### Trigger and RPC functions are hardened
 
-- `trigger.auditLog` and `trigger.softDelete` functions are `SECURITY DEFINER` with `SET search_path = pg_catalog, public` and schema-qualified targets. The audit table keeps `insert: policy.none()`, so users cannot forge entries.
+- `trigger.auditLog` and `trigger.softDelete` functions are `SECURITY DEFINER` with `SET search_path = pg_catalog, public, pg_temp` and schema-qualified targets. The audit table keeps `insert: policy.none()`, so users cannot forge entries.
 - A soft-delete guard rejects a plain `UPDATE` by an API user that sets or clears the soft-delete column. Only `DELETE`, judged by the delete policy, can soft-delete a row.
 - `security: 'definer'` RPCs get `REVOKE EXECUTE ... FROM PUBLIC, anon` and a grant to `authenticated` and `service_role`, unless `allowAnon: true`.
 - Every generated function pins `search_path`.
@@ -189,7 +189,7 @@ Each declared function runs behind `withSupabase` (`@supabase/server`): a reques
 - **Definer code you write.** `security: 'definer'` RPCs and triggers run with the owner's rights. Their safety is exactly as good as the checks in their body.
 - **Raw SQL you write.** `policy.custom()`, `lockColumns({ unless })` and RPC bodies are emitted verbatim.
 - **Objects outside the schema.** Policies created in the dashboard or by other migrations, functions you wrote by hand, storage buckets, and other schemas are not managed. Postgres ORs permissive policies, so an old permissive policy would keep granting access next to the generated ones: on the tables the schema manages, `push` refuses with `FOREIGN_POLICIES` until you review them and pass `--replace-foreign-policies`. Policies on tables outside the schema are left alone.
-- **Rules removed from the schema.** In v0.5.1-next, `push` re-creates the policies the schema declares but does not drop a generated policy whose operation you removed (for example deleting `delete:` from a table's `policies`), and does not drop removed triggers or RPCs. To revoke access, set the operation to `policy.none()` instead of deleting the key, or drop the old object by hand.
+- **Rules removed from the schema.** In v0.6.0-next, `push` re-creates the policies the schema declares but does not drop a generated policy whose operation you removed (for example deleting `delete:` from a table's `policies`), and does not drop removed triggers or RPCs. To revoke access, set the operation to `policy.none()` instead of deleting the key, or drop the old object by hand.
 - **Supabase's default grants.** Tables and invoker RPCs keep Supabase's default grants (`anon` and `authenticated` can call them); RLS is what protects the rows inside.
 - **Soft-deleted rows.** They stay visible through RLS; only the SDK filters them. Add `deleted_at IS NULL` to `select` if raw API reads must not see them.
 - **Realtime deletes.** Supabase does not apply RLS to DELETE events: every subscriber of a published table receives them, with the primary key only. Do not encode secrets in primary keys of published tables.

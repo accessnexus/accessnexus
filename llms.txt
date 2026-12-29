@@ -5,7 +5,7 @@
 > SQL migrations, Row-Level Security policies, triggers, Postgres functions and a typed
 > client SDK — with Supabase RLS best practices built in. This file has what every
 > task needs: rules, workflow, schema and policies. Details are in `llms/*.md`, by topic.
-> Package version: 0.5.1-next. Requires Node.js >= 20.
+> Package version: 0.6.0-next. Requires Node.js >= 20.
 
 ## How to read this file (index)
 
@@ -62,7 +62,8 @@ Read this file once, then open ONLY the topic file the task needs. They sit next
 4. `npx accessnexus generate --json` — writes SQL + SDK; reports created/updated/unchanged.
    To review afterwards, use `git diff generated/`.
 5. Before ANY push: `npx accessnexus diff --against-db --json` (or `push --dry-run --json`,
-   which runs the same plan when a database URL is set). It rehearses the push against the
+   which runs the same plan when a database URL is set; anything but `preflightStatus: 'passed'`
+   is not a green light, and `not_verified` means the database was never checked). It rehearses the push against the
    live database in a rolled-back transaction and lists what would really change (tables,
    columns, policies, triggers, functions, grants) with `before`/`after`. Review
    `riskyChanges` with the user (volatility or `SET search_path` changes, widened policy
@@ -397,7 +398,7 @@ role) and `trigger.lockColumns({ columns: ['org_id'] })` on profiles. Otherwise 
 their own `profiles.org_id` to another tenant's id and joins it; `validate` rejects that with
 `BELONGS_TO_PROFILE_WRITABLE`. Use a membership table (`through`) instead.
 With `through`, the membership lookup is a generated
-`SECURITY DEFINER` function with `SET search_path = pg_catalog, public` (no RLS recursion,
+`SECURITY DEFINER` function with `SET search_path = pg_catalog, public, pg_temp` (no RLS recursion,
 safe on the membership table itself).
 
 `policy.sharesTenant(column, { table, userColumn, tenantColumn })` — the row's user (`column`,
@@ -536,7 +537,7 @@ export default defineSchema({
 });
 ```
 
-## Limits (v0.5.1-next)
+## Limits (v0.6.0-next)
 
 - Only the Supabase adapter exists. Database mode does not generate DDL migrations.
 - Index names come from their content (`idx_<table>_<columns>[_uniq]`); schemas from before

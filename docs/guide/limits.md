@@ -1,8 +1,8 @@
 # Limits & roadmap
 
-What v0.5.1-next does not do, so you can plan around it, and what is planned next. Anything under [Roadmap](#roadmap) is **not available** today.
+What v0.6.0-next does not do, so you can plan around it, and what is planned next. Anything under [Roadmap](#roadmap) is **not available** today.
 
-## Current limits (v0.5.1-next)
+## Current limits (v0.6.0-next)
 
 | Area | Limit | What to do |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ What v0.5.1-next does not do, so you can plan around it, and what is planned nex
 | `push` | Runs as one transaction, so a migration cannot use an enum value that an earlier statement of the same push added (`ALTER TYPE ... ADD VALUE`; Postgres forbids it). | Push the enum change first, then the code that uses the new value. |
 | Identifiers | Emitted unquoted: lowercase snake_case (one optional leading `_`), no reserved keywords. | Rename (`order` → `orders`). |
 | Columns | RLS cannot restrict which columns are read or updated. | `trigger.lockColumns` for writes; a separate table for private reads. |
+| Large numbers | `bigint` and `numeric` are typed `number` and arrive as JSON numbers: JavaScript rounds integers above 2^53 and long decimals. | Use `text` for external ids; do exact arithmetic in SQL. |
 | Foreign keys | `ON DELETE NO ACTION` unless `onDelete` says otherwise. | Set `onDelete`. |
 | Enums | Each `enum(...)` column gets its own type (`<table>_<column>_enum`). | Cast between them (`v.role::text::org_members_role_enum`), or share one type with [`defineEnum`](/api/tenancy#defineenum). |
 | Grants | Definer RPCs are not executable by `anon` unless `allowAnon`, and are always executable by `authenticated` (no option withholds it). Tables and invoker RPCs keep Supabase's default grants. `init --db-url` keeps `anon` where the source allowed it (`anonExecutableFunctions`). | RLS protects the rows. Check the caller in definer bodies. |
@@ -21,7 +22,7 @@ What v0.5.1-next does not do, so you can plan around it, and what is planned nex
 | `onAuthUserCreated` | The trigger lives on `auth.users`, so removing the builder from the schema does not drop it. | Drop the trigger by hand. |
 | Removed triggers and RPCs | Removing a trigger or RPC from the schema does not drop it from the database; `generate` does not delete stale output files. (Removed policy operations *are* dropped on the next `push`.) | Drop old functions/triggers and stale files by hand. |
 | Seed | Only the table-level `references` map provisions `auth.users` rows. | Declare user references there. |
-| `init --db-url` | Imports the `public` schema only; no `CHECK` constraints, non-unique indexes, views, multi-column FKs or generated columns. Types without an AccessNexus equivalent become `text`; triggers with arguments, disabled, `INSTEAD OF`/`TRUNCATE`-only or non-plpgsql ones are left out. Each of these leaves a `// WARNING:` comment. Imported triggers get new names, so the originals must be dropped after the first `push` (`--replace-foreign-triggers` drops the triggers, never their functions: see `keptTriggerFunctions`). Every imported function is re-created with `SET search_path = pg_catalog, public` (reported as `hardenedFunctions`, `// NOTE:` in the schema); trigger functions are always `VOLATILE`. | Review before the first `generate` ([Existing projects](/guide/existing-project)). |
+| `init --db-url` | Imports the `public` schema only; no `CHECK` constraints, non-unique indexes, views, multi-column FKs or generated columns. Types without an AccessNexus equivalent become `text`; triggers with arguments, disabled, `INSTEAD OF`/`TRUNCATE`-only or non-plpgsql ones are left out. Each of these leaves a `// WARNING:` comment. Imported triggers get new names, so the originals must be dropped after the first `push` (`--replace-foreign-triggers` drops the triggers, never their functions: see `keptTriggerFunctions`). Every imported function is re-created with `SET search_path = pg_catalog, public, pg_temp` (reported as `hardenedFunctions`, `// NOTE:` in the schema); trigger functions are always `VOLATILE`. | Review before the first `generate` ([Existing projects](/guide/existing-project)). |
 | Composite primary keys | `compositePrimaryKey` creates the key, but `softDelete` and the SDK's by-id helpers need a single `primaryKey`. | Use a single `id` key where you need them. |
 | Realtime | Postgres Changes filters take one column (a Realtime limit); DELETE events are not RLS-filtered and `old` holds only the primary key. Channel topics have at most one trailing parameter, and Broadcast payloads are untyped. Policies on `realtime.messages` that `init --db-url` finds are listed, not imported. | Filter the rest on the client; refetch rows by key; port imported channel policies to `channel()`. |
 | Edge Functions | Declared functions get wrappers, scaffolds, `verify_jwt` and SDK accessors; deploying is `supabase functions deploy`. Inputs are POST JSON only, and outputs are typed but not validated at runtime. A function removed from the schema keeps its folder. | Deploy with the Supabase CLI; delete removed function folders by hand. |

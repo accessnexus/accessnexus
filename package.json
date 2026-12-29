@@ -1,6 +1,6 @@
 {
   "name": "accessnexus",
-  "version": "0.5.1-next",
+  "version": "0.6.0-next",
   "description": "The missing schema layer for Supabase: define tables and access rules in TypeScript, get migrations, RLS policies, triggers, RPCs and a typed SDK. Built for AI coding agents.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -48,8 +48,9 @@
     "build:binary:win": "npm run build && bun build dist/cli/index.js --compile --target=bun-windows-x64 --outfile bin/accessnexus-win-x64.exe",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:integration": "node scripts/integration.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.examples.json",
-    "prepublishOnly": "npm run typecheck && npm test",
+    "prepublishOnly": "npm run typecheck && npm test && npm run test:integration",
     "prepare": "npm run build",
     "generate:example": "npm run build && node dist/cli/index.js generate",
     "docs:dev": "vitepress dev docs",

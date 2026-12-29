@@ -241,7 +241,7 @@ Static checks run by `validate`, `generate`, `diff` and `push`. In Database mode
 | `INVALID_RPC_RETURNS` | error | `rpcs.<name>.returns` | `returns` is an unknown type, an empty `{ table: {} }`, a `{ setof }` that is neither a schema table nor a column type, or another shape. | A column type, `'void'`, `{ table: { col: 'type' } }` or `{ setof: 'table_name' }`. Result column names are checked as `INVALID_IDENTIFIER`, their types as `UNKNOWN_COLUMN_TYPE`. |
 | `RPC_VOLATILITY_CONFLICT` | error | `rpcs.<name>.volatility` | `immutable` contradicts `volatility` (e.g. `immutable: true, volatility: 'stable'`). | Keep only `volatility`. |
 | `INVALID_FUNCTION_SET` | error | `rpcs.<name>.set`, `<table>.triggers[<i>].set` | `set` is not an object, a key is not a configuration parameter name, or a value is not a string. | `set: { row_security: 'off' }`. |
-| `SEARCH_PATH_PINNED` | warning | `rpcs.<name>.set.search_path`, `<table>.triggers[<i>].set.search_path` | `set.search_path` differs from `pg_catalog, public`; generated functions always pin that value, so it is ignored. | Remove it and schema-qualify anything outside `public` in the body. |
+| `SEARCH_PATH_PINNED` | warning | `rpcs.<name>.set.search_path`, `<table>.triggers[<i>].set.search_path` | `set.search_path` differs from `pg_catalog, public, pg_temp`; generated functions always pin that value, so it is ignored. | Remove it and schema-qualify anything outside `public` in the body. |
 
 RPCs also produce `INVALID_IDENTIFIER` (name or argument name), `UNKNOWN_COLUMN_TYPE` (argument type), `INVALID_DEFAULT` (an argument default that is not a SQL string, or an argument without default after one with a default) and `UNWRAPPED_AUTH_CALL` (body).
 

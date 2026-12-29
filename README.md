@@ -524,14 +524,17 @@ docs/           landing page (index.html)
 
 ```bash
 npm install                # also builds dist/ (prepare)
-npx vitest run             # 19 test files, 322 tests (7 integration tests skipped by default)
+npx vitest run             # unit suites (integration suites are skipped without a database)
+npm run test:integration   # integration suites on disposable Postgres 15 and 17 (needs Docker)
 npm run typecheck          # src + examples
 npm run build              # tsc -> dist/
 npm run generate:example   # rebuild and regenerate generated/ from the example schema
 ```
 
-Integration tests run against a real Supabase Postgres when `ACCESSNEXUS_TEST_DB_URL` is set (see
-the header of `src/__tests__/push.integration.test.ts` for the Docker one-liner).
+`npm run test:integration` starts its own Supabase Postgres and PostgREST containers, fails when any
+integration test is skipped, and runs on every pull request (one job per Postgres version) and
+before `npm publish`. To run one suite against a database you started, set `ACCESSNEXUS_TEST_DB_URL`
+(see the header of `src/__tests__/push.integration.test.ts`).
 
 Generator note: SQL headers embed a `Generated at:` timestamp by default, so raw output is not
 byte-identical across runs; the **SQL body is stable** and the **migration layer diffs by content
@@ -564,7 +567,7 @@ payload against a strict allowlist and stores no IP or user agent). It is not pa
 
 ## Status
 
-`v0.5.1-next` — current release on npm. Only the **Supabase** adapter exists. Ships as a single
+`v0.6.0-next` — current release on npm. Only the **Supabase** adapter exists. Ships as a single
 package (`accessnexus`). See the [CHANGELOG](CHANGELOG.md).
 
 ## License

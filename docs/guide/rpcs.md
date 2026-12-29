@@ -42,7 +42,7 @@ RETURNS INTEGER
 LANGUAGE sql
 SECURITY INVOKER
 VOLATILE
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, pg_temp
 AS $$
 SELECT count(*)::int FROM todos WHERE user_id = (SELECT auth.uid()) AND NOT done;
 $$;
@@ -80,7 +80,7 @@ RPC names follow the same rule as tables: lowercase snake_case (`INVALID_IDENTIF
 
 - **`plpgsql`**: AccessNexus wraps the body in `BEGIN ... END;`. If your body starts with `DECLARE` or `BEGIN`, it is emitted as-is, so write the whole block yourself (needed for local variables).
 - **`sql`**: emitted verbatim. The last statement's result is the return value.
-- Every function gets `SET search_path = pg_catalog, public`. Anything outside those two schemas must be schema-qualified (`auth.uid()`, `auth.users`, `extensions.<fn>`). A `search_path` in `set` cannot change it: `validate` warns `SEARCH_PATH_PINNED` and the pinned value is emitted.
+- Every function gets `SET search_path = pg_catalog, public, pg_temp`. Anything outside those two schemas must be schema-qualified (`auth.uid()`, `auth.users`, `extensions.<fn>`). A `search_path` in `set` cannot change it: `validate` warns `SEARCH_PATH_PINNED` and the pinned value is emitted.
 - `args` become plain SQL parameters. Prefix them (`p_org_id`) so they never shadow a column name.
 
 ```ts [accessnexus.schema.ts]

@@ -106,7 +106,7 @@ It connects with the same URL resolution as `push`, takes the push lock (without
   Functions:
     ~ public.note_count() (risky)
         volatility: STABLE → VOLATILE
-        config: search_path=public, work_mem=64MB → search_path=pg_catalog, public
+        config: search_path=public, work_mem=64MB → search_path=pg_catalog, public, pg_temp
 
   ⚠ Risky changes: 2
     ! [function_volatility_changed] function public.note_count() STABLE → VOLATILE

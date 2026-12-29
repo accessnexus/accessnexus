@@ -188,7 +188,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 ```
 
 Com `except: ['status']`, a função encontra a chave que mudou em vez de listar colunas:
@@ -262,7 +262,7 @@ type TriggerForEach = 'row' | 'statement';
 | `when` | `string` | `undefined` | Condição SQL emitida como `WHEN (<when>)`. |
 | `forEach` | `'row' \| 'statement'` | `'row'` | `FOR EACH ROW` ou `FOR EACH STATEMENT`. |
 | `security` | `'invoker' \| 'definer'` | `'invoker'` | `'definer'` adiciona `SECURITY DEFINER`: o corpo roda como o dono da função e ignora o RLS. |
-| `set` | `Record<string, string>` | `undefined` | Configuração da função, como em [`rpc`](/pt/api/rpc#options): `{ row_security: 'off' }` emite `SET row_security = 'off'`. O `search_path` continua fixado em `pg_catalog, public`. |
+| `set` | `Record<string, string>` | `undefined` | Configuração da função, como em [`rpc`](/pt/api/rpc#options): `{ row_security: 'off' }` emite `SET row_security = 'off'`. O `search_path` continua fixado em `pg_catalog, public, pg_temp`. |
 | `writes` | `string[]` | `undefined` | Outras tabelas que a função escreve, por exemplo `['team_members']`. Só o SDK usa: com `reactQuery: true`, uma mutation nesta tabela também invalida as queries dessas tabelas (`teams.create()` atualiza `team_members`). Não muda nenhum SQL. |
 
 Os eventos são agrupados por momento: `['before_insert', 'before_update']` vira `BEFORE INSERT OR UPDATE`. O corpo é envolvido como `BEGIN <functionBody> END;`, então não pode ter uma seção `DECLARE` própria.
@@ -447,7 +447,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 REVOKE EXECUTE ON FUNCTION accessnexus_profiles_on_auth_user_created_fn() FROM PUBLIC, anon, authenticated;
 
 DROP TRIGGER IF EXISTS accessnexus_profiles_on_auth_user_created ON auth.users;

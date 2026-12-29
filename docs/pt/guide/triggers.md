@@ -14,7 +14,7 @@ Triggers executam lógica dentro do Postgres quando uma linha é escrita. O Acce
 | `trigger.memberOfTenant({ column, tenant, tenantColumn?, name? })` | `BEFORE INSERT OR UPDATE` | O usuário que escreve |
 | `trigger.onAuthUserCreated({ columns, name? })` | `AFTER INSERT` em `auth.users` | Dono da função (`SECURITY DEFINER`) |
 
-Toda função gerada tem `SET search_path = pg_catalog, public`. Os triggers se chamam `<prefix>_<table>_<name>` e suas funções acrescentam `_fn`, por exemplo `accessnexus_projects_updated_at` e `accessnexus_projects_updated_at_fn()`. O arquivo os substitui no lugar a cada push.
+Toda função gerada tem `SET search_path = pg_catalog, public, pg_temp`. Os triggers se chamam `<prefix>_<table>_<name>` e suas funções acrescentam `_fn`, por exemplo `accessnexus_projects_updated_at` e `accessnexus_projects_updated_at_fn()`. O arquivo os substitui no lugar a cada push.
 
 ## Por que triggers: RLS não restringe colunas {#why-triggers-rls-cannot-restrict-columns}
 
@@ -58,7 +58,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 
 CREATE TRIGGER accessnexus_notes_updated_at
   BEFORE UPDATE ON notes
@@ -88,7 +88,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 ```
 
 Junto com ele é gerado um trigger de proteção. Ele rejeita qualquer UPDATE comum de um usuário da API que preencha ou limpe a coluna:
@@ -105,7 +105,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 ```
 
 Assim, a **policy de DELETE** decide quem pode fazer soft delete, e a policy de UPDATE não pode ser usada para excluir nem restaurar. A função é `SECURITY DEFINER` porque o UPDATE interno não pode depender da policy de UPDATE do usuário; seu alvo é qualificado com o schema. Restaure linhas com a service role ou uma RPC `security: 'definer'`.
@@ -170,7 +170,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 ```
 
 ### O contrato da tabela de auditoria {#the-audit-table-contract}
@@ -230,7 +230,7 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql
-SET search_path = pg_catalog, public;
+SET search_path = pg_catalog, public, pg_temp;
 ```
 
 Congele as colunas de dono, de criador e de tenant em toda tabela em que usuários podem atualizar linhas. A regra de UPDATE só verifica se a nova linha ainda passa nela: quando a regra tem vários ramos ("o dono OU um admin da org"), um admin da org pode reescrever `created_by`, e alguém que administra duas orgs pode mover uma linha entre elas. A trava fecha as duas brechas.
