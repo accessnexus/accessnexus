@@ -93,6 +93,7 @@ npm run docs:dev            # docs site locally (docs:build fails on dead links)
 # Integration tests against a real Supabase Postgres (`node dist/cli/index.js test-db up --port 55439`
 # starts one prepared; the default port is 55433; see the file headers, and sdk.integration.test.ts for PostgREST):
 ACCESSNEXUS_TEST_DB_URL=postgres://postgres:postgres@127.0.0.1:55439/postgres npx vitest run integration
+npm run test:integration    # all of them on disposable Postgres 15 and 17 + PostgREST (Docker; what CI and prepublishOnly run)
 ```
 
 ## Working rules
@@ -158,7 +159,7 @@ ACCESSNEXUS_TEST_DB_URL=postgres://postgres:postgres@127.0.0.1:55439/postgres np
 
 ## Definition of done
 
-1. `npx vitest run` green (and the integration tests, when the change touches SQL or `push`).
+1. `npx vitest run` green (and `npm run test:integration`, when the change touches SQL or `push`).
 2. If a generator changed: `npm run generate:example` run, `generated/` diff reviewed (only
    intended SQL changes).
 3. `npm run typecheck` clean; `npm run build` and `npm pack --dry-run` succeed.
