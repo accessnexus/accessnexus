@@ -104,7 +104,7 @@ export function generateSchemaFromIntrospection(options: SchemaGenOptions): stri
 
   for (let i = 0; i < tables.length; i++) {
     const t = tables[i];
-    lines.push(`  ${t.name}: table({`);
+    lines.push(`  ${tsKey(t.name)}: table({`);
 
     // Columns
     lines.push('    columns: {');
@@ -115,9 +115,9 @@ export function generateSchemaFromIntrospection(options: SchemaGenOptions): stri
 
     // Primary key
     if (t.primaryKey) {
-      lines.push(`    primaryKey: '${t.primaryKey}',`);
+      lines.push(`    primaryKey: ${tsString(t.primaryKey)},`);
     } else if (t.compositePrimaryKey && t.compositePrimaryKey.length > 0) {
-      lines.push(`    compositePrimaryKey: [${t.compositePrimaryKey.map((c) => `'${c}'`).join(', ')}],`);
+      lines.push(`    compositePrimaryKey: [${t.compositePrimaryKey.map(tsString).join(', ')}],`);
     }
 
     // Foreign keys as references (schema-qualified outside public: 'auth.users.id')
@@ -125,12 +125,12 @@ export function generateSchemaFromIntrospection(options: SchemaGenOptions): stri
       lines.push('    references: {');
       for (const fk of t.foreignKeys) {
         const schemaPrefix = fk.referencedSchema && fk.referencedSchema !== 'public' ? `${fk.referencedSchema}.` : '';
-        lines.push(`      ${fk.column}: '${schemaPrefix}${fk.referencedTable}.${fk.referencedColumn}',`);
+        lines.push(`      ${tsKey(fk.column)}: ${tsString(`${schemaPrefix}${fk.referencedTable}.${fk.referencedColumn}`)},`);
       }
       lines.push('    },');
       const actions = t.foreignKeys.filter((fk) => fk.onDelete);
       if (actions.length > 0) {
-        lines.push(`    onDelete: { ${actions.map((fk) => `${fk.column}: '${fk.onDelete}'`).join(', ')} },`);
+        lines.push(`    onDelete: { ${actions.map((fk) => `${tsKey(fk.column)}: '${fk.onDelete}'`).join(', ')} },`);
       }
     }
     for (const fk of t.compositeForeignKeys ?? []) {
@@ -141,7 +141,7 @@ export function generateSchemaFromIntrospection(options: SchemaGenOptions): stri
     if (t.uniqueGroups && t.uniqueGroups.length > 0) {
       lines.push('    indexes: [');
       for (const group of t.uniqueGroups) {
-        lines.push(`      { columns: [${group.map((c) => `'${c}'`).join(', ')}], unique: true },`);
+        lines.push(`      { columns: [${group.map(tsString).join(', ')}], unique: true },`);
       }
       lines.push('    ],');
     }
@@ -213,7 +213,7 @@ export function generateSchemaFromIntrospection(options: SchemaGenOptions): stri
     lines.push('});');
   }
   lines.push('');
-  return lines.join('\n');
+  return joinLines(lines);
 }
 
 /**
@@ -257,10 +257,10 @@ function renderRpc(
     const why = [...argNotes, ...(mappedReturn === null ? [`result ${fn.returns} has no rpc() equivalent, typed as unknown`] : [])];
     const out = [`    // ${sig}`, `    // Signature only (${why.join('; ')}): its SQL stays in your migrations.`];
     if (!argsLine && mappedReturn === null) {
-      out.push(`    ${fn.name}: rpc(),`);
+      out.push(`    ${tsKey(fn.name)}: rpc(),`);
       return out;
     }
-    out.push(`    ${fn.name}: rpc({`);
+    out.push(`    ${tsKey(fn.name)}: rpc({`);
     if (argsLine) out.push(argsLine);
     if (mappedReturn !== null) out.push(`      returns: ${mappedReturn},`);
     out.push(`    }),`);
@@ -276,7 +276,7 @@ function renderRpc(
     out.push(hardeningNote(cfg.searchPath, '    '));
     hardened?.push({ kind: 'rpc', name: fn.name, from: cfg.searchPath, to: PINNED_SEARCH_PATH });
   }
-  out.push(`    ${fn.name}: rpc({`);
+  out.push(`    ${tsKey(fn.name)}: rpc({`);
   if (argsLine) out.push(argsLine);
   out.push(`      returns: ${mappedReturn},`);
   out.push(`      language: '${fn.language === 'sql' ? 'sql' : 'plpgsql'}',`);
@@ -350,7 +350,7 @@ export function mapReturnType(ret: string, tableNames: ReadonlySet<string> = new
     const scalar = mapScalar(target);
     if (scalar) return `{ setof: '${scalar}' }`;
     const name = target.replace(/^"?public"?\./i, '').replace(/"/g, '');
-    return tableNames.has(name) ? `{ setof: '${name}' }` : null;
+    return tableNames.has(name) ? `{ setof: ${tsString(name)} }` : null;
   }
   if (t.includes('(') && !/^(numeric|decimal|character varying|varchar|character|char|time|timestamp)/.test(t)) return null;
   if (t === 'record') return null;
@@ -429,7 +429,7 @@ interface ImportedOp {
  * keeping Postgres semantics — and never granting more than the database did:
  * - permissive policies are OR-ed (`policy.any`), restrictive ones AND-ed onto
  *   them (`policy.all`);
- * - `TO service_role` / other non-API roles: skipped (service_role bypasses RLS);
+ * - `TO service_role` / roles no API role inherits: skipped (service_role bypasses RLS);
  * - `TO authenticated`: the rule also requires a signed-in user;
  * - `TO anon` only: not representable, skipped (fail closed);
  * - no applicable permissive policy (or RLS on with no policies): `policy.none()`.
@@ -451,9 +451,9 @@ export function importPolicies(table: Pick<IntrospectedTable, 'policies' | 'rlsE
     for (const pol of table.policies) {
       if (pol.cmd !== 'ALL' && policyCommandToOp(pol.cmd) !== op) continue;
       const roles = pol.roles && pol.roles.length > 0 ? pol.roles : ['public'];
-      const api = roles.includes('public')
-        ? [...API_ROLES]
-        : API_ROLES.filter((role) => roles.includes(role));
+      const api: readonly string[] = pol.apiRoles ?? (roles.includes('public')
+        ? API_ROLES
+        : API_ROLES.filter((role) => roles.includes(role)));
       const kind = pol.permissive === 'RESTRICTIVE' ? 'RESTRICTIVE' : 'PERMISSIVE';
       const label = `"${pol.policyname}" (${kind}, ${pol.cmd}, TO ${roles.join(', ')})`;
       const rule = renderPolicyExpr(op, pol);
@@ -477,6 +477,9 @@ export function importPolicies(table: Pick<IntrospectedTable, 'policies' | 'rlsE
       }
       permissive.push(api.length === 1 ? requireSignedIn(rule) : rule);
       notes.push(`from ${label}`);
+      if (api.length === 2 && op !== 'select' && rule.includes('policy.custom(')) {
+        notes.push(`NOTE: ${label} may also let anonymous users ${op}; writes are granted to signed-in users only unless the rule has policy.public()`);
+      }
     }
 
     if (notes.length === 0) continue; // no policy mentions this operation → stays denied
@@ -638,8 +641,23 @@ function escapeTemplateString(str: string): string {
 
 /** A TS string literal for `value` (single quotes unless the value has one). */
 function tsString(value: string): string {
-  if (!value.includes("'") && !value.includes('\\') && !value.includes('\n')) return `'${value}'`;
+  if (!/['\\\r\n]/.test(value)) return `'${value}'`;
   return JSON.stringify(value);
+}
+
+/** An object key: database names are data, so anything but a plain identifier is quoted (`validate` then rejects it). */
+function tsKey(name: string): string {
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : tsString(name);
+}
+
+/**
+ * Join generated source lines. Comments quote names and definitions from the database:
+ * a line break in one of them would end the comment and turn the rest into code.
+ */
+function joinLines(lines: string[]): string {
+  return lines
+    .map((line) => (/^\s*\/\//.test(line) ? line.replace(/[\r\n\u2028\u2029]+/g, ' ') : line))
+    .join('\n');
 }
 
 /**
@@ -653,8 +671,8 @@ function renderColumn(t: IntrospectedTable, col: IntrospectedColumn): string[] {
   if (col.formatted_type === undefined) {
     const type = pgTypeToAccessNexus(col.udt_name, col.is_nullable === 'YES');
     out.push(unique
-      ? `      ${col.column_name}: { type: '${type}', unique: true },`
-      : `      ${col.column_name}: '${type}',`);
+      ? `      ${tsKey(col.column_name)}: { type: '${type}', unique: true },`
+      : `      ${tsKey(col.column_name)}: '${type}',`);
     return out;
   }
 
@@ -700,8 +718,8 @@ function renderColumn(t: IntrospectedTable, col: IntrospectedColumn): string[] {
   if (dflt !== undefined) props.push(`default: ${tsString(dflt)}`);
   if (unique) props.push('unique: true');
   out.push(props.length === 1
-    ? `      ${col.column_name}: ${tsString(type)},`
-    : `      ${col.column_name}: { ${props.join(', ')} },`);
+    ? `      ${tsKey(col.column_name)}: ${tsString(type)},`
+    : `      ${tsKey(col.column_name)}: { ${props.join(', ')} },`);
   return out;
 }
 

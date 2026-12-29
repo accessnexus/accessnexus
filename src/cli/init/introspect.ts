@@ -62,6 +62,8 @@ export interface IntrospectedPolicy {
   roles?: string[];
   /** `'PERMISSIVE'` (OR-ed, the default) or `'RESTRICTIVE'` (AND-ed). */
   permissive?: 'PERMISSIVE' | 'RESTRICTIVE';
+  /** API roles the policy applies to, role inheritance included (direct DB only; derived from `roles` when absent). */
+  apiRoles?: Array<'anon' | 'authenticated'>;
 }
 
 export interface IntrospectedTable {

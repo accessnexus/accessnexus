@@ -131,6 +131,7 @@ Corrija isto **antes** de rodar o `generate` pela primeira vez. A primeira migra
 - **Tamanhos e precisões sem tipo no AccessNexus**: `varchar(20)` vira `varchar`, `real` vira `float` (um comentário avisa).
 - **Não importados**: constraints `CHECK`, índices não únicos, views. Eles continuam no banco; adicione-os ao schema se quiser que sejam rastreados.
 - **Policies em `policy.custom()`**: troque por builders semânticos quando possível e use o wrapper nas chamadas de auth (o `validate` avisa `UNWRAPPED_AUTH_CALL`).
+- **Comentários `NOTE:`** em regras de `insert` / `update` / `delete`: a policy original talvez também deixasse anônimos escreverem. A importação concede escrita só a usuários logados; combine a regra com `policy.public()` se a escrita anônima era intencional.
 - **Comentários `TODO`** de policies só para anon, e todo `enableRLS: false`.
 
 Depois rode `npx accessnexus validate` até ficar limpo.

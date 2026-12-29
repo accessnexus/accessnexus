@@ -128,9 +128,17 @@ WHERE n.nspname = 'public' AND NOT t.tgisinternal
 ORDER BY c.relname, t.tgname;`;
 
 // roles is name[]; return it as text so every pg version parses it the same.
+// Postgres applies a policy to every role that inherits one of its roles, so ask
+// the server which API roles that is instead of comparing names.
 const POLICIES_SQL = `
 SELECT tablename, policyname, cmd, qual, with_check, permissive,
-       array_to_string(roles, ',') AS roles
+       array_to_string(roles, ',') AS roles,
+       ('public' = ANY(roles) OR EXISTS (
+         SELECT 1 FROM pg_catalog.pg_roles me JOIN pg_catalog.pg_roles r ON r.rolname = ANY(roles)
+         WHERE me.rolname = 'anon' AND pg_catalog.pg_has_role(me.oid, r.oid, 'USAGE'))) AS applies_anon,
+       ('public' = ANY(roles) OR EXISTS (
+         SELECT 1 FROM pg_catalog.pg_roles me JOIN pg_catalog.pg_roles r ON r.rolname = ANY(roles)
+         WHERE me.rolname = 'authenticated' AND pg_catalog.pg_has_role(me.oid, r.oid, 'USAGE'))) AS applies_authenticated
 FROM pg_policies
 WHERE schemaname = 'public'
 ORDER BY tablename, policyname;`;
@@ -293,6 +301,7 @@ export async function introspectViaDb(dbUrl: string): Promise<DbIntrospectionRes
         with_check: row.with_check,
         roles: String(row.roles ?? 'public').split(',').map((r) => r.trim()).filter(Boolean),
         permissive: row.permissive === 'RESTRICTIVE' ? 'RESTRICTIVE' : 'PERMISSIVE',
+        apiRoles: [...(row.applies_anon ? ['anon' as const] : []), ...(row.applies_authenticated ? ['authenticated' as const] : [])],
       } satisfies IntrospectedPolicy);
     }
 

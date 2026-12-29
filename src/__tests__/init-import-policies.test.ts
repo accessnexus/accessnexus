@@ -140,3 +140,32 @@ describe('init --db-url policy import (fail closed)', () => {
     expect(unknown).not.toContain('enableRLS');
   });
 });
+
+describe('names from the database are data, not code', () => {
+  const column = { table_name: 't', data_type: 'text', udt_name: 'text', is_nullable: 'YES', column_default: null, ordinal_position: 1 };
+  const base = { foreignKeys: [], uniqueColumns: [], rlsEnabled: true };
+
+  it('keeps a multi-line policy name inside its comment', () => {
+    const source = generateSchemaFromIntrospection({ policyPrefix: 'accessnexus', tables: [{
+      ...base, name: 'docs', columns: [{ ...column, column_name: 'id' }],
+      policies: [pol({ policyname: 'x\n...(pwned()), //\r\u2028y', cmd: 'SELECT', qual: 'true' })],
+    }] as any });
+    expect(source.split(/[\r\n\u2028\u2029]/).filter((line) => line.includes('pwned') && !line.trim().startsWith('//'))).toEqual([]);
+  });
+
+  it('quotes table and column names that are not plain identifiers', () => {
+    const source = generateSchemaFromIntrospection({ policyPrefix: 'accessnexus', tables: [{
+      ...base, name: 'a: pwned(), b', columns: [{ ...column, column_name: "c': pwned(), d" }], policies: [],
+    }] as any });
+    expect(source).toContain("'a: pwned(), b': table({");
+    expect(source).toContain(`"c': pwned(), d":`);
+  });
+
+  it('uses the API roles Postgres reports: an inherited RESTRICTIVE policy still restricts', () => {
+    const imported = importPolicies({ rlsEnabled: true, policies: [
+      pol({ policyname: 'open', cmd: 'SELECT', qual: 'true' }),
+      pol({ policyname: 'narrow', cmd: 'SELECT', qual: "(tenant = 'a'::text)", roles: ['app_parent'], permissive: 'RESTRICTIVE', apiRoles: ['authenticated'] }),
+    ] })!;
+    expect(imported.select!.rule).toContain("tenant = 'a'");
+  });
+});

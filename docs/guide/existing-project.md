@@ -130,6 +130,7 @@ Fix these **before** you run `generate` for the first time. The first migration 
 - **Lengths and precision AccessNexus has no type for**: `varchar(20)` becomes `varchar`, `real` becomes `float` (a comment says so).
 - **Not imported**: `CHECK` constraints, non-unique indexes, views. They stay in the database; add them to the schema if you want them tracked.
 - **Policies in `policy.custom()`**: replace with semantic builders where possible, and wrap auth calls (`validate` warns `UNWRAPPED_AUTH_CALL`).
+- **`NOTE:` comments** on `insert` / `update` / `delete` rules: the original policy may also have let anonymous users write. The import grants writes to signed-in users only; combine the rule with `policy.public()` if anonymous writes were intended.
 - **`TODO` comments** for anon-only policies, and every `enableRLS: false`.
 
 Then run `npx accessnexus validate` until it is clean.
