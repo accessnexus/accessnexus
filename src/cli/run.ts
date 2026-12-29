@@ -849,8 +849,10 @@ async function loadSchema(schemaPath: string): Promise<SchemaDef> {
  * Run the static schema checks. Throws SCHEMA_VALIDATION_FAILED on errors;
  * prints and returns warnings.
  */
-function assertSchemaValid(schema: SchemaDef, extra: Record<string, unknown> = {}): SchemaIssue[] {
-  const issues = checkSchema(schema);
+function assertSchemaValid(schema: SchemaDef, config: ResolvedConfig, extra: Record<string, unknown> = {}): SchemaIssue[] {
+  // adapterOptions wins over naming, as when the adapter is created.
+  const policyPrefix = (config.adapterOptions as { policyPrefix?: string } | undefined)?.policyPrefix ?? config.naming.policyPrefix;
+  const issues = checkSchema(schema, { policyPrefix });
   const errors = issues.filter((issue) => issue.severity === 'error');
   const warnings = issues.filter((issue) => issue.severity === 'warning');
   if (errors.length > 0) {
@@ -971,7 +973,7 @@ async function runGenerate(opts: ParsedFlags): Promise<CommandResult> {
   const schema = await loadSchema(config.schema);
   const summary = summarizeSchema(schema);
   log(`  Found ${paint.bold(String(summary.tables.length))} tables\n`);
-  const warnings = assertSchemaValid(schema, { schemaPath: config.schema });
+  const warnings = assertSchemaValid(schema, config, { schemaPath: config.schema });
 
   const adapter = new SupabaseAdapter({
     policyPrefix: config.naming.policyPrefix,
@@ -1011,7 +1013,7 @@ async function runDiff(opts: ParsedFlags): Promise<CommandResult> {
 
   const { config, fileConfig } = await loadConfigWithSource(opts);
   const schema = await loadSchema(config.schema);
-  const warnings = assertSchemaValid(schema, { schemaPath: config.schema });
+  const warnings = assertSchemaValid(schema, config, { schemaPath: config.schema });
 
   const adapter = new SupabaseAdapter({
     policyPrefix: config.naming.policyPrefix,
@@ -1190,7 +1192,7 @@ async function runValidate(opts: ParsedFlags): Promise<CommandResult> {
   const summary = summarizeSchema(schema);
   const base = { schemaPath: config.schema, ...summary };
 
-  const warnings = assertSchemaValid(schema, base);
+  const warnings = assertSchemaValid(schema, config, base);
 
   if (opts['against-db'] === true) {
     // Compile everything push would run (raw SQL bodies included) and roll back.
@@ -1253,7 +1255,7 @@ async function runSimulate(opts: ParsedFlags): Promise<CommandResult> {
   const accessPath = (opts.access as string) || config.access || DEFAULT_ACCESS_PATH;
   const schema = await loadSchema(config.schema);
   const base = { schemaPath: config.schema, accessPath };
-  assertSchemaValid(schema, base);
+  assertSchemaValid(schema, config, base);
 
   const absolute = resolve(process.cwd(), accessPath);
   if (!existsSync(absolute)) {
@@ -2428,7 +2430,7 @@ function reportLivePlan(plan: LivePlan): void {
 /** Generated SQL files on disk that differ from what the current schema produces. */
 async function staleGeneratedSql(config: ResolvedConfig): Promise<Array<{ path: string; status: string }>> {
   const schema = await loadSchema(config.schema);
-  assertSchemaValid(schema, { schemaPath: config.schema });
+  assertSchemaValid(schema, config, { schemaPath: config.schema });
   const adapter = new SupabaseAdapter({
     policyPrefix: config.naming.policyPrefix,
     ...config.adapterOptions,

@@ -6,6 +6,20 @@ All notable changes to `accessnexus` are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1-next] - 2026-12-29
+
+### Fixed
+
+- `DUPLICATE_TRIGGER` no longer rejects two `trigger.sameTenant`, `memberOfTenant`, `keepAtLeastOne`
+  or `onAuthUserCreated` on one table when their generated names differ (by `name`, or by column /
+  value in the default name). It blocked `validate`, `generate`, `diff`, `push` and `simulate`, and
+  its hint to remove the duplicate would have dropped a tenant guard. The check and the SQL
+  generator now share the same names; the generated SQL is unchanged.
+- `DUPLICATE_TRIGGER` now catches collisions it missed, where the second trigger silently replaced
+  the first: the same name on two different kinds (`sameTenant` and `custom`), names that differ
+  only in case, and long names that become equal when Postgres cuts them to 63 bytes. A schema that
+  passed before can now fail: give each trigger a short, distinct `name`.
+
 ## [0.5.0-next] - 2026-12-29
 
 ### Changed

@@ -25,8 +25,9 @@
   that is not in the membership column's enum, e.g. a misspelled role).
   `INVALID_DEFAULT` (`default` is raw SQL: write `"'todo'"`, not `'todo'`),
   `INVALID_ON_DELETE` (unknown action, no foreign key, or `'set null'` on a NOT NULL column),
-  `CASCADE_INTO_SOFT_DELETE` (use `'restrict'`), `DUPLICATE_TRIGGER` (give a second
-  `lockColumns`/`custom` trigger its own `name`), `BELONGS_TO_PROFILE_WRITABLE` (use
+  `CASCADE_INTO_SOFT_DELETE` (use `'restrict'`), `DUPLICATE_TRIGGER` (two triggers get the
+  same generated name: give each its own short `name`; never remove a `sameTenant` /
+  `memberOfTenant` guard to silence it), `BELONGS_TO_PROFILE_WRITABLE` (use
   `through`, or make `profiles.<col>` server-written only), `RLS_DISABLED_WITH_POLICIES`
   (remove `enableRLS: false`).
   Warnings: `NO_POLICIES` (table is deny-all for the API — add policies if the client uses

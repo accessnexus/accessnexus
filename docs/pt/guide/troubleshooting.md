@@ -94,7 +94,7 @@ Foreign keys usam `ON DELETE NO ACTION` por padrão. Defina `onDelete: { column:
 | `TARGET_INVALID` | Adicione `adapter: 'supabase'` ao target |
 
 ::: tip `GENERATED_OUT_OF_DATE` que o `generate` não resolve
-Se o `diff` lista um arquivo como **removido** (`D`), por exemplo `generated/triggers/<table>_triggers.sql` depois que você tirou o último trigger de uma tabela, o `generate` não o apaga na v0.5.0-next. Apague esse arquivo à mão e o `diff --check` passa. O trigger ou a função em si continua no banco até você removê-lo.
+Se o `diff` lista um arquivo como **removido** (`D`), por exemplo `generated/triggers/<table>_triggers.sql` depois que você tirou o último trigger de uma tabela, o `generate` não o apaga na v0.5.1-next. Apague esse arquivo à mão e o `diff --check` passa. O trigger ou a função em si continua no banco até você removê-lo.
 :::
 
 Um `PUSH_FAILED` em `rpcs.sql` dizendo "cannot change return type of existing function" significa que você mudou o `returns` de uma RPC: remova a função antiga como `postgres` e faça o push.
@@ -133,7 +133,7 @@ Erros fazem o `validate` falhar; warnings devem ser corrigidos, a menos que a es
 | `INVALID_DEFAULT` | `default` é SQL cru: `"'todo'"`, não `'todo'` |
 | `INVALID_ON_DELETE` | Ação desconhecida, sem foreign key, ou `'set null'` numa coluna NOT NULL |
 | `CASCADE_INTO_SOFT_DELETE` | Use `'restrict'` |
-| `DUPLICATE_TRIGGER` | Dê ao segundo trigger `lockColumns`/`custom` o seu próprio `name` |
+| `DUPLICATE_TRIGGER` | Dê a cada trigger o seu próprio `name` curto; não remova uma proteção de tenant para calar o erro |
 | `BELONGS_TO_PROFILE_WRITABLE` | Use uma tabela de membership, ou deixe a coluna do profile ser escrita só pelo servidor |
 | `RLS_DISABLED_WITH_POLICIES` | Remova o `enableRLS: false` |
 | `NO_POLICIES` (warning) | Adicione policies se o client usa a tabela |

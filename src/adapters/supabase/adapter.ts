@@ -6,6 +6,7 @@
 import { baseType, isNullable, normalizeColumn } from '../../core/types/columns.js';
 import { primaryKeyColumns, singlePrimaryKey } from '../../core/types/schema.js';
 import { anonMayWrite, policyRoleFor } from '../../core/policy/roles.js';
+import { triggerSuffixes } from '../../core/triggers/names.js';
 import type { RpcArg, RpcSetofReturn, RpcTableReturn } from '../../core/types/rpc.js';
 import type { ChannelDef, ChannelRule } from '../../core/types/realtime.js';
 import type { EdgeFunctionAuth, EdgeFunctionDef } from '../../core/types/edge-function.js';
@@ -891,7 +892,7 @@ export class SupabaseAdapter implements Adapter {
 
       case 'lock_columns': {
         const r = rule as any;
-        const suffix = r.name ?? 'lock_columns';
+        const [suffix] = triggerSuffixes(rule);
         const fnName = `${policyPrefix}_${tableName}_${suffix}_fn`;
         const trgName = `${policyPrefix}_${tableName}_${suffix}`;
         // Columns kept current by trigger.updatedAt change on every UPDATE.
@@ -1000,7 +1001,7 @@ export class SupabaseAdapter implements Adapter {
 
       case 'keep_at_least_one': {
         const r = rule as any;
-        const suffix = r.name ?? `keep_${r.column}_${String(r.value).replace(/[^a-z0-9_]/gi, '_').toLowerCase()}`;
+        const [suffix] = triggerSuffixes(rule);
         const fnName = `${policyPrefix}_${tableName}_${suffix}_fn`;
         const trgName = `${policyPrefix}_${tableName}_${suffix}`;
         const pk = singlePrimaryKey(tableDef) ?? 'id';
@@ -1049,7 +1050,7 @@ export class SupabaseAdapter implements Adapter {
       case 'member_of_tenant': {
         const r = rule as any;
         const isMember = rule.kind === 'member_of_tenant';
-        const suffix = r.name ?? `${isMember ? 'member_of_tenant' : 'same_tenant'}_${r.column}`;
+        const [suffix] = triggerSuffixes(rule);
         const fnName = `${policyPrefix}_${tableName}_${suffix}_fn`;
         const trgName = `${policyPrefix}_${tableName}_${suffix}`;
         let exists: string;
@@ -1090,7 +1091,7 @@ export class SupabaseAdapter implements Adapter {
 
       case 'on_auth_user_created': {
         const r = rule as any;
-        const suffix = r.name ?? 'on_auth_user_created';
+        const [suffix] = triggerSuffixes(rule);
         const fnName = `${policyPrefix}_${tableName}_${suffix}_fn`;
         const trgName = `${policyPrefix}_${tableName}_${suffix}`;
         const cols = Object.keys(r.columns);

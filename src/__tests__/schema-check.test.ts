@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 import schema from '../../examples/fullstack-saas.schema.js';
+import { SupabaseAdapter } from '../adapters/supabase/index.js';
 import { checkSchema, summarizeSchema } from '../cli/schema-check.js';
 import { defineSchema, policy, rpc, table, trigger } from '../index.js';
 
@@ -428,6 +429,71 @@ describe('checkSchema: triggers', () => {
       }),
     }));
     expect(issues).toEqual(['error:DUPLICATE_TRIGGER:tasks.triggers[1]']);
+  });
+
+  describe('duplicate triggers follow the generated names', () => {
+    const tenant = { table: 'members', userColumn: 'user_id', tenantColumn: 'org_id' };
+    const build = (triggers: any[], extra: Record<string, string> = {}, name = 'links') => {
+      const parent = () => table({ columns: { id: 'uuid', org_id: 'uuid' }, primaryKey: 'id', policies: { select: policy.none() } });
+      return defineSchema({
+        a: parent(),
+        b: parent(),
+        members: table({ columns: { id: 'uuid', org_id: 'uuid', user_id: 'uuid' }, primaryKey: 'id', policies: { select: policy.none() } }),
+        [name]: table({
+          columns: { id: 'uuid', org_id: 'uuid', a_id: 'uuid', b_id: 'uuid', role: 'text', updated_at: 'timestamptz?', ...extra },
+          primaryKey: 'id',
+          policies: { select: policy.none() },
+          triggers,
+        }),
+      });
+    };
+    const sameTenant = (column: string, references: string, name?: string) =>
+      trigger.sameTenant({ column, references, tenantColumn: 'org_id', ...(name ? { name } : {}) });
+
+    it.each([
+      ['sameTenant, named', [sameTenant('a_id', 'a', 'same_org_a'), sameTenant('b_id', 'b', 'same_org_b')]],
+      ['sameTenant, default names', [sameTenant('a_id', 'a'), sameTenant('b_id', 'b')]],
+      ['memberOfTenant', [trigger.memberOfTenant({ column: 'a_id', tenant }), trigger.memberOfTenant({ column: 'b_id', tenant })]],
+      ['keepAtLeastOne', [
+        trigger.keepAtLeastOne({ column: 'role', value: 'owner', scope: 'org_id' }),
+        trigger.keepAtLeastOne({ column: 'role', value: 'admin', scope: 'org_id' }),
+      ]],
+      ['onAuthUserCreated', [
+        trigger.onAuthUserCreated({ columns: { id: 'NEW.id' } }),
+        trigger.onAuthUserCreated({ name: 'second', columns: { id: 'NEW.id' } }),
+      ]],
+    ])('accepts two %s triggers, and generates both', (_label, triggers) => {
+      const schema = build(triggers);
+      expect(codes(schema)).toEqual([]);
+      const sql = new SupabaseAdapter({}).generateTriggers(schema).map((file) => file.content).join('\n');
+      const names = [...sql.matchAll(/^CREATE TRIGGER (\S+)/gm)].map((m) => m[1]);
+      expect(names).toHaveLength(2);
+      expect(new Set(names).size).toBe(2);
+    });
+
+    it.each([
+      ['the same column twice', [sameTenant('a_id', 'a'), sameTenant('a_id', 'a')]],
+      ['the same name twice', [sameTenant('a_id', 'a', 'guard'), sameTenant('b_id', 'b', 'guard')]],
+      ['names that differ only in case', [sameTenant('a_id', 'a', 'guard'), sameTenant('b_id', 'b', 'Guard')]],
+      ['the same name on two kinds', [sameTenant('a_id', 'a', 'guard'), trigger.custom({ name: 'guard', events: ['after_insert'], functionBody: 'RETURN NEW;' })]],
+      ['a custom trigger named like a built-in', [trigger.updatedAt('updated_at'), trigger.custom({ name: 'updated_at', events: ['after_insert'], functionBody: 'RETURN NEW;' })]],
+    ])('rejects %s, and asks for a name instead of removing a guard', (_label, triggers) => {
+      const issues = checkSchema(build(triggers)).filter((i) => i.code === 'DUPLICATE_TRIGGER');
+      expect(issues.map((i) => i.path)).toEqual(['links.triggers[1]']);
+      expect(issues[0].hint).toBe('Give each one a distinct `name`.');
+    });
+
+    it('rejects names Postgres cuts to the same 63 bytes, using the configured prefix', () => {
+      const schema = build(
+        [sameTenant('parent_a_id', 'a'), sameTenant('parent_b_id', 'b')],
+        { parent_a_id: 'uuid', parent_b_id: 'uuid' },
+        'project_task_assignment_links_x',
+      );
+      const issues = checkSchema(schema);
+      expect(issues.map((i) => i.code)).toEqual(['DUPLICATE_TRIGGER']);
+      expect(issues[0].message).toContain('63 bytes');
+      expect(checkSchema(schema, { policyPrefix: 'app' })).toEqual([]);
+    });
   });
 
   it('rejects an unknown trigger.custom security value', () => {

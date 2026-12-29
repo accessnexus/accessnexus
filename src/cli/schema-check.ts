@@ -6,6 +6,7 @@
 // ============================================
 
 import { withExpandedPolicies } from '../core/policy/expand.js';
+import { triggerSuffixes } from '../core/triggers/names.js';
 import { closest } from './args.js';
 import type { SchemaIssue } from './output.js';
 
@@ -112,6 +113,8 @@ export interface SchemaSummary {
 interface Ctx {
   schema: Record<string, any>;
   manual: boolean;
+  /** Prefix of the generated names (`naming.policyPrefix`). */
+  policyPrefix: string;
   issues: SchemaIssue[];
   /** Dedupe keys for issues that would otherwise repeat once per rule. */
   reported: Set<string>;
@@ -204,7 +207,7 @@ export function summarizeSchema(schema: Record<string, any>): SchemaSummary {
  * Errors mean the generated SQL would be wrong or fail to apply; warnings flag
  * risky-but-valid choices (e.g. a table with RLS disabled).
  */
-export function checkSchema(schema: unknown): SchemaIssue[] {
+export function checkSchema(schema: unknown, options: { policyPrefix?: string } = {}): SchemaIssue[] {
   const issues: SchemaIssue[] = [];
 
   if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
@@ -245,6 +248,7 @@ export function checkSchema(schema: unknown): SchemaIssue[] {
   const ctx: Ctx = {
     schema: record,
     manual: entries.some(([, def]) => hasColumns(def)),
+    policyPrefix: options.policyPrefix ?? 'accessnexus',
     issues,
     reported: new Set(),
   };
@@ -1159,28 +1163,43 @@ function checkSqlAuthCalls(ctx: Ctx, path: string, sql: string, where: string): 
 }
 
 /** Two triggers with the same generated name would silently replace each other. */
+/** Trigger kinds whose generated name can be set with `name`. */
+const NAMED_TRIGGERS = new Set([
+  'lock_columns', 'custom', 'keep_at_least_one', 'same_tenant', 'member_of_tenant', 'on_auth_user_created',
+]);
+
+/**
+ * Two triggers whose generated names Postgres reads as the same one: the second
+ * replaces the first and its guard is silently lost. Compares the function name
+ * (the longest one generated) as Postgres stores it: lower case, cut at 63 bytes.
+ */
 function checkDuplicateTriggers(ctx: Ctx, tableName: string, triggers: any[]): void {
-  const seen = new Map<string, number>();
+  const seen = new Map<string, { index: number; suffix: string; kind: string }>();
   triggers.forEach((t: any, index: number) => {
-    if (!t || typeof t !== 'object') return;
-    const suffix = t.kind === 'custom' ? t.name
-      : t.kind === 'lock_columns' ? (t.name ?? 'lock_columns')
-        : t.kind;
-    if (typeof suffix !== 'string') return;
-    const first = seen.get(suffix);
-    if (first === undefined) {
-      seen.set(suffix, index);
+    if (!t || typeof t !== 'object' || typeof t.kind !== 'string') return;
+    for (const suffix of triggerSuffixes(t)) {
+      const stored = `${ctx.policyPrefix}_${tableName}_${suffix}_fn`.toLowerCase().slice(0, 63);
+      const first = seen.get(stored);
+      if (first === undefined) {
+        seen.set(stored, { index, suffix, kind: t.kind });
+        continue;
+      }
+      const cut = first.suffix.toLowerCase() !== suffix.toLowerCase();
+      push(ctx, {
+        severity: 'error',
+        code: 'DUPLICATE_TRIGGER',
+        path: `${tableName}.triggers[${index}]`,
+        message: cut
+          ? `Triggers "${first.suffix}" (triggers[${first.index}]) and "${suffix}" on "${tableName}" get the same function name once Postgres cuts it to 63 bytes ("${stored}"); the second would replace the first`
+          : `Trigger "${suffix}" on "${tableName}" is defined twice (also triggers[${first.index}]); the second would replace the first`,
+        hint: cut
+          ? 'Give each one a short, distinct `name`.'
+          : NAMED_TRIGGERS.has(t.kind) || NAMED_TRIGGERS.has(first.kind)
+            ? 'Give each one a distinct `name`.'
+            : 'Remove the duplicate (softDelete on the table already adds trigger.softDelete).',
+      });
       return;
     }
-    push(ctx, {
-      severity: 'error',
-      code: 'DUPLICATE_TRIGGER',
-      path: `${tableName}.triggers[${index}]`,
-      message: `Trigger "${suffix}" on "${tableName}" is defined twice (also triggers[${first}]); the second would replace the first`,
-      hint: t.kind === 'lock_columns' || t.kind === 'custom'
-        ? 'Give each one a distinct `name`.'
-        : 'Remove the duplicate (softDelete on the table already adds trigger.softDelete).',
-    });
   });
 }
 
