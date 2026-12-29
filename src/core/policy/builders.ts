@@ -26,8 +26,9 @@ import type {
  * shown in its docs; AccessNexus adds `ENABLE` + `FORCE ROW LEVEL SECURITY` and wraps
  * `auth.uid()` as `(SELECT auth.uid())` so Postgres evaluates it once per query.
  *
- * A table with no `policies` gets no RLS at all (fully public through the
- * Supabase API). An operation left out of `policies` is denied once RLS is on.
+ * A table with no `policies` is deny-all: RLS is on and only the service role reads
+ * or writes it. An operation left out of `policies` is denied too. Only an explicit
+ * `enableRLS: false` (without `policies`) leaves a table open to the anon key.
  *
  * @example
  * ```ts

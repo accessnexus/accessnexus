@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { definePermissions, defineSchema, policy, table, trigger } from '../index.js';
+import { SupabaseAdapter } from '../adapters/supabase/index.js';
 import { createAccessSimulator, renderChecks, simulateAccess, type AccessUser, type AccessVerdict } from '../simulate/index.js';
 import saasTeams from '../../examples/saas-teams/accessnexus.schema';
 import saasTeamsAccess from '../../examples/saas-teams/accessnexus.access';
@@ -114,6 +115,21 @@ const rows = {
 };
 const sim = createAccessSimulator(schema, { rows });
 const outcome = (v: AccessVerdict) => (v.outcome === 'deny' ? `deny:${v.denial}` : v.outcome);
+
+describe('enableRLS: false together with policies', () => {
+  // validate rejects it (RLS_DISABLED_WITH_POLICIES). Passed directly, the generator still turns
+  // RLS on and writes the policies, so the simulator must evaluate them, not report an open table.
+  it('is evaluated as the generated SQL enforces it', () => {
+    const odd = defineSchema({
+      t: table({ columns: { id: 'uuid', owner_id: 'uuid' }, primaryKey: 'id', enableRLS: false, policies: { select: policy.isOwner('owner_id') } }),
+    });
+    const sql = new SupabaseAdapter().generatePolicies(odd).map((f) => f.content).join('\n');
+    expect(sql).toMatch(/ENABLE ROW LEVEL SECURITY/);
+    const odds = createAccessSimulator(odd, {});
+    expect(outcome(odds.check(BOB, { op: 'select', table: 't', row: { owner_id: ALICE.id } }))).toBe('deny:no_rows');
+    expect(outcome(odds.check(ALICE, { op: 'select', table: 't', row: { owner_id: ALICE.id } }))).toBe('allow');
+  });
+});
 
 describe('reads', () => {
   it('evaluates USING against the row', () => {

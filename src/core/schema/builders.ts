@@ -41,7 +41,8 @@ export interface SchemaOptions {
  * Define a table (manual mode): columns, primary key, references, policies,
  * triggers, indexes and soft delete. Column types are strings such as `'uuid'`,
  * `'text'`, `'int'`, `'timestamptz'`, `"enum('a','b')"`; append `?` for nullable.
- * Without `policies` the table gets no RLS (public through the Supabase API).
+ * Without `policies` the table is deny-all (RLS on, service role only); only an explicit
+ * `enableRLS: false` leaves it open to the anon key.
  *
  * @example
  * ```ts
