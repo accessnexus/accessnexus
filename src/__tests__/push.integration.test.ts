@@ -557,7 +557,7 @@ export default defineSchema({
     // Dry run reports them without touching the database.
     const dry = await cli('push', '--dry-run');
     expect(dry.code).toBe(0);
-    expect(dry.json.wouldRefuse).toBe(true);
+    expect(dry.json).toMatchObject({ preflightStatus: 'blocked', wouldRefuse: true });
     expect(dry.json.foreignPolicies).toEqual([
       { schema: 'public', table: 'notes', policy: 'anyone can read', command: 'SELECT', permissive: true },
     ]);
@@ -611,7 +611,7 @@ export default defineSchema({
     expect((await cli('generate')).code).toBe(0);
 
     const dry = await cli('push', '--dry-run');
-    expect(dry.json.wouldRefuse).toBe(true);
+    expect(dry.json).toMatchObject({ preflightStatus: 'blocked', wouldRefuse: true });
     expect(dry.json.foreignTriggers).toEqual([
       { schema: 'public', table: 'notes', trigger: 'count_note', function: 'count_note()' },
       { schema: 'public', table: 'notes', trigger: 'touch_note', function: 'touch_note()' },

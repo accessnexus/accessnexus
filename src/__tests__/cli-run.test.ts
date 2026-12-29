@@ -426,7 +426,23 @@ export default defineConfig({
     write('accessnexus.schema.ts', VALID_SCHEMA);
     await run('generate', '--json');
     const result = await run('push', '--dry-run', '--json');
-    expect(result.json).toMatchObject({ foreignPolicies: null, wouldRefuse: false, droppedPolicies: [] });
+    expect(result.json).toMatchObject({
+      ok: true, foreignPolicies: null, livePlan: null, droppedPolicies: [],
+      preflightStatus: 'not_verified', preflightError: null, wouldRefuse: true,
+    });
+  });
+
+  it('dry run that cannot reach the database is not_verified, never a clean result', async () => {
+    write('accessnexus.schema.ts', VALID_SCHEMA);
+    await run('generate', '--json');
+    const result = await run('push', '--dry-run', '--url', 'postgres://user:s3cret@127.0.0.1:1/db?sslmode=disable', '--json');
+    expect(result.code).toBe(0);
+    expect(result.json).toMatchObject({
+      ok: true, livePlan: null, foreignPolicies: null, foreignTriggers: null,
+      preflightStatus: 'not_verified', wouldRefuse: true,
+    });
+    expect(result.json.preflightError.code).toBe('DB_CONNECTION_FAILED');
+    expect(JSON.stringify(result.json)).not.toContain('s3cret');
   });
 
   it('accepts --db-url as an alias of --url and rejects conflicting values', async () => {

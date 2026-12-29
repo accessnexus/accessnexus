@@ -106,7 +106,7 @@ O `push` executa estes passos, nesta ordem:
 | Recusa migrations pendentes que destroem dados, a menos que haja `--allow-destructive` | `DESTRUCTIVE_MIGRATION` |
 | Aplica os arquivos: migrations → rpcs → policies → triggers, e faz o commit | `PUSH_FAILED` (o push inteiro sofre rollback) |
 
-Nada é aplicado se qualquer checagem antes do último passo falhar. O `push --dry-run` para depois da checagem do schema: ele lista o plano e eventuais statements destrutivos sem conectar.
+Nada é aplicado se qualquer checagem antes do último passo falhar. O `push --dry-run` lista o plano e eventuais statements destrutivos; com uma URL de banco, também ensaia o push numa transação desfeita e, sem ela, informa `preflightStatus: 'not_verified'`.
 
 ### A tabela de controle {#the-tracking-table}
 

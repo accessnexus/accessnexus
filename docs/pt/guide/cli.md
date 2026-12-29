@@ -160,7 +160,7 @@ Nas execuções seguintes, arquivos inalterados são pulados, arquivos de policy
 
 | Flag | Efeito |
 | --- | --- |
-| `--dry-run` | Lista os arquivos e todos os statements destrutivos nas migrations. Não precisa de URL de banco nem de driver; quando há URL, também ensaia o push numa transação desfeita e devolve o [plano contra o banco](#against-the-live-database-diff-against-db) (`livePlan`) e as policies e triggers estranhos. Nada persiste. Ainda recusa SQL desatualizado. |
+| `--dry-run` | Lista os arquivos e todos os statements destrutivos nas migrations. Não precisa de URL de banco nem de driver; quando há URL, também ensaia o push numa transação desfeita e devolve o [plano contra o banco](#against-the-live-database-diff-against-db) (`livePlan`) e as policies e triggers estranhos. Sem esse ensaio, `preflightStatus` é `not_verified` e `wouldRefuse` é `true`. Nada persiste. Ainda recusa SQL desatualizado. |
 | `--allow-destructive` | Aplica migrations que removem tabelas ou colunas ou mudam tipos de coluna. |
 | `--replace-foreign-policies` | Remove as policies estranhas listadas pelo `FOREIGN_POLICIES`, dentro da transação do push. Só depois de revisá-las ([Projeto existente](/pt/guide/existing-project#the-safe-first-push)). |
 | `--seed` | Depois de um push bem-sucedido, roda o seed. |

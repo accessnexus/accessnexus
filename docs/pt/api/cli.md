@@ -201,7 +201,7 @@ Aplica o SQL gerado no banco.
 | `--url <db-url>` | string | veja [URL do banco](#database-url) | Connection string do Postgres. Alias: `--db-url` (a flag que o `init` usa); passar as duas com valores diferentes gera `INVALID_FLAG_VALUE`. |
 | `--adapter <name>` | string | nenhum | Adapter a usar quando `config.adapters` lista vários. |
 | `--target <name>` | string | nenhum | Entrada de `config.targets`. |
-| `--dry-run` | boolean | `false` | Lista os arquivos e os statements destrutivos. Com uma URL de banco, também ensaia o push dos arquivos em disco numa transação desfeita ([plano contra o banco](#live-plan-against-db), em `livePlan`) e lista policies e triggers estranhos (`foreignPolicies`, `foreignTriggers`, `wouldRefuse`); sem URL, esses campos são `null`. Nada persiste. |
+| `--dry-run` | boolean | `false` | Lista os arquivos e os statements destrutivos. Com uma URL de banco, também ensaia o push dos arquivos em disco numa transação desfeita ([plano contra o banco](#live-plan-against-db), em `livePlan`) e lista policies e triggers estranhos (`foreignPolicies`, `foreignTriggers`, `wouldRefuse`). `preflightStatus` é `passed`, `blocked` ou `not_verified`; sem URL, ou quando o ensaio não consegue rodar (`preflightError` diz por quê), ele é `not_verified`, o plano e as listas são `null` e `wouldRefuse` é `true`. Nada persiste. |
 | `--output <dir>` | string | `./generated` | Lê o SQL das pastas dentro de `<dir>`. |
 | `--prefix <name>` | string | `accessnexus` | Prefixo dos nomes de policies (usado na verificação de defasagem). |
 | `--schema <path>` | string | `config.schema` ou `./accessnexus.schema.ts` | Arquivo de schema (usado na verificação de defasagem). |
@@ -540,7 +540,9 @@ interface PushResult {
   plan: Array<{ category: 'migrations' | 'policies' | 'triggers' | 'rpcs'; files: string[] }>;
   destructive?: DestructiveStatement[];                   // --dry-run only: all migration files
   foreignPolicies?: ForeignPolicy[] | null;               // --dry-run only: null = no database URL, not checked
-  wouldRefuse?: boolean;                                  // --dry-run only: foreign policies/triggers without their --replace-* flag, or livePlan blockers/failed
+  preflightStatus?: 'passed' | 'blocked' | 'not_verified'; // --dry-run: not_verified = no database URL, or the rehearsal could not run (see preflightError)
+  preflightError?: { code: string; message: string; hint?: string } | null; // --dry-run: why the rehearsal could not run, e.g. DB_CONNECTION_FAILED, PUSH_LOCKED
+  wouldRefuse?: boolean; // --dry-run: preflightStatus !== 'passed' (blocked: foreign policies/triggers without their --replace-* flag, or livePlan blockers/failed)
   livePlan?: LivePlan | null;                             // --dry-run only: null = no database URL (or unreachable)
   applied: string[];
   droppedPolicies: ForeignPolicy[];                       // dropped by --replace-foreign-policies

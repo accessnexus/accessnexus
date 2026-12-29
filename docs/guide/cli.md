@@ -160,7 +160,7 @@ On later runs, unchanged files are skipped, changed policy, trigger and RPC file
 
 | Flag | Effect |
 | --- | --- |
-| `--dry-run` | List the files and every destructive statement in the migrations. Needs no database URL or driver; when a URL is set it also rehearses the push in a rolled-back transaction and returns the [live plan](#against-the-live-database-diff-against-db) (`livePlan`) and the foreign policies and triggers. Nothing persists. Still refuses stale SQL. |
+| `--dry-run` | List the files and every destructive statement in the migrations. Needs no database URL or driver; when a URL is set it also rehearses the push in a rolled-back transaction and returns the [live plan](#against-the-live-database-diff-against-db) (`livePlan`) and the foreign policies and triggers. Without that rehearsal `preflightStatus` is `not_verified` and `wouldRefuse` is `true`. Nothing persists. Still refuses stale SQL. |
 | `--allow-destructive` | Apply migrations that drop tables or columns or change column types. |
 | `--replace-foreign-policies` | Drop the foreign policies `FOREIGN_POLICIES` listed, inside the push transaction. Only after reviewing them ([Existing project](/guide/existing-project#the-safe-first-push)). |
 | `--seed` | After a successful push, run the seed. |

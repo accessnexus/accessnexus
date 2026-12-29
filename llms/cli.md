@@ -118,7 +118,8 @@ Colors are disabled when stdout is not a TTY or `NO_COLOR` is set.
   `--replace-foreign-triggers`). Prints a notice instead of waiting silently when another
   push holds the lock. Flags: `--url <db-url>` (alias `--db-url`), `--dry-run` (lists files and
   destructive statements; when a database URL is set it also rehearses the push of the files
-  on disk like `diff --against-db` and returns that plan as `livePlan` — nothing persists),
+  on disk like `diff --against-db` and returns that plan as `livePlan` — nothing persists; go on only with
+  `preflightStatus: 'passed'`: `not_verified` means the database was not checked, see `preflightError`),
   `--allow-destructive`, `--replace-foreign-policies`, `--replace-foreign-triggers`, `--seed` (also run the seed), `--allow-remote-seed`, `--output`,
   `--schema`, `--prefix`, `--adapter`, `--target`.
 - `migration discard` — drop the NEWEST migration when the database never applied it

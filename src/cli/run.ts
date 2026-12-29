@@ -1861,6 +1861,9 @@ function reportForeignPolicies(policies: ForeignPolicy[], willDrop: boolean): vo
     : 'Permissive policies OR together: these would keep granting access. push refuses until you pass --replace-foreign-policies.')}\n`);
 }
 
+/** What `push --dry-run` learned from the database; `not_verified`: no URL, or the rehearsal could not run. */
+type PreflightStatus = 'passed' | 'blocked' | 'not_verified';
+
 async function runPush(opts: ParsedFlags): Promise<CommandResult> {
   const dryRun = opts['dry-run'] === true;
   const allowDestructive = opts['allow-destructive'] === true;
@@ -1949,11 +1952,13 @@ async function runPush(opts: ParsedFlags): Promise<CommandResult> {
     reportDestructive(migrationDestructive, 'Migration files (applied only if not yet applied)');
     // With a database: rehearse the push in a rolled-back transaction (live plan).
     let livePlan: LivePlan | null = null;
+    let preflightError: CliError | null = null;
     if (dbUrl) {
       try {
         livePlan = await rehearsePush(dbUrl, ctx, defaultSchema);
       } catch (err) {
-        log(`  ${paint.yellow('!')} Could not rehearse the push against the database: ${toCliError(err).message}\n`);
+        preflightError = toCliError(err);
+        log(`  ${paint.yellow('!')} Could not rehearse the push against the database: ${preflightError.message}\n`);
       }
     } else {
       log(`  ${paint.gray('No database URL: live plan and foreign policies not checked (pass --url to rehearse the push).')}\n`);
@@ -1963,15 +1968,26 @@ async function runPush(opts: ParsedFlags): Promise<CommandResult> {
     if (foreignPolicies) reportForeignPolicies(foreignPolicies, replaceForeign);
     if (foreignTriggers) reportForeignTriggers(foreignTriggers, replaceForeignTriggers);
     if (livePlan) reportLivePlan(livePlan);
-    log(`  ${paint.green('✓')} Dry run — nothing was persisted\n`);
+    // Fail closed: without a rehearsal nothing is known about the database, which is not "no blockers".
+    let preflightStatus: PreflightStatus = 'not_verified';
+    if (livePlan) {
+      const refused = (livePlan.foreignPolicies.length > 0 && !replaceForeign)
+        || (livePlan.foreignTriggers.length > 0 && !replaceForeignTriggers)
+        || livePlan.blockers.length > 0
+        || livePlan.failed !== null;
+      preflightStatus = refused ? 'blocked' : 'passed';
+    }
+    log(preflightStatus === 'not_verified'
+      ? `  ${paint.yellow('!')} Dry run — nothing was persisted; NOT verified against a database\n`
+      : `  ${paint.green('✓')} Dry run — nothing was persisted\n`);
     return {
       ...base,
       destructive: migrationDestructive,
       foreignPolicies,
       foreignTriggers,
-      wouldRefuse: (foreignPolicies !== null && foreignPolicies.length > 0 && !replaceForeign)
-        || (foreignTriggers !== null && foreignTriggers.length > 0 && !replaceForeignTriggers)
-        || (livePlan !== null && (livePlan.blockers.length > 0 || livePlan.failed !== null)),
+      preflightStatus,
+      preflightError: preflightError ? errorToJson(preflightError) : null,
+      wouldRefuse: preflightStatus !== 'passed',
       livePlan,
       applied: [],
       skipped: [],

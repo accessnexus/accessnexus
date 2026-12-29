@@ -191,7 +191,9 @@ export interface PushResult {
   destructive?: DestructiveStatement[]; // --dry-run: in all migration files
   foreignPolicies?: ForeignPolicy[] | null; // --dry-run: null when no database URL (not checked)
   foreignTriggers?: ForeignTrigger[] | null; // --dry-run: { schema, table, trigger, function }
-  wouldRefuse?: boolean;                    // --dry-run: foreign policies/triggers without their --replace-* flag, or livePlan blockers/failed
+  preflightStatus?: 'passed' | 'blocked' | 'not_verified'; // --dry-run: not_verified = no database URL, or the rehearsal could not run (see preflightError)
+  preflightError?: { code: string; message: string; hint?: string } | null; // --dry-run: why the rehearsal could not run, e.g. DB_CONNECTION_FAILED, PUSH_LOCKED
+  wouldRefuse?: boolean; // --dry-run: preflightStatus !== 'passed' (blocked: foreign policies/triggers without their --replace-* flag, or livePlan blockers/failed)
   livePlan?: LivePlan | null;               // --dry-run: rehearsal of the files on disk; null without a database URL (or unreachable)
   applied: string[];
   droppedPolicies: ForeignPolicy[];         // --replace-foreign-policies

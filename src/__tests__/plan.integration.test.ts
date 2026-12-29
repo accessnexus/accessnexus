@@ -193,10 +193,24 @@ describe.skipIf(!DB_URL)('live change plan against a real Supabase Postgres', ()
     const dry = await cli('push', '--dry-run');
     expect(dry.code).toBe(0);
     expect(dry.json.livePlan.changed).toBe(false);
-    expect(dry.json.wouldRefuse).toBe(false);
+    expect(dry.json).toMatchObject({ preflightStatus: 'passed', preflightError: null, wouldRefuse: false });
 
     expect(await catalogFingerprint()).toBe(before);
     expect(await migrationRows()).toBe(rows);
+  }, 60_000);
+
+  it('push --dry-run while another push holds the lock is not_verified', async () => {
+    writeSchema(notesSchema());
+    expect((await cli('generate')).code).toBe(0);
+    await admin.query(`SELECT pg_advisory_lock(hashtext('accessnexus_push_lock'))`);
+    try {
+      const dry = await cli('push', '--dry-run');
+      expect(dry.code).toBe(0);
+      expect(dry.json).toMatchObject({ livePlan: null, preflightStatus: 'not_verified', wouldRefuse: true });
+      expect(dry.json.preflightError.code).toBe('PUSH_LOCKED');
+    } finally {
+      await admin.query(`SELECT pg_advisory_unlock(hashtext('accessnexus_push_lock'))`);
+    }
   }, 60_000);
 
   it('policy expression change: shows the USING clause before → after', async () => {

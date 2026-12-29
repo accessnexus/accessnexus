@@ -201,7 +201,7 @@ Apply the generated SQL to the database.
 | `--url <db-url>` | string | see [Database URL](#database-url) | Postgres connection string. Alias: `--db-url` (the flag `init` uses); passing both with different values is `INVALID_FLAG_VALUE`. |
 | `--adapter <name>` | string | none | Adapter to use when `config.adapters` lists several. |
 | `--target <name>` | string | none | Entry of `config.targets`. |
-| `--dry-run` | boolean | `false` | List the files and destructive statements. With a database URL it also rehearses the push of the files on disk in a rolled-back transaction ([live plan](#live-plan-against-db), returned as `livePlan`) and lists foreign policies and triggers (`foreignPolicies`, `foreignTriggers`, `wouldRefuse`); without one, these are `null`. Nothing persists. |
+| `--dry-run` | boolean | `false` | List the files and destructive statements. With a database URL it also rehearses the push of the files on disk in a rolled-back transaction ([live plan](#live-plan-against-db), returned as `livePlan`) and lists foreign policies and triggers (`foreignPolicies`, `foreignTriggers`, `wouldRefuse`). `preflightStatus` is `passed`, `blocked` or `not_verified`; without a URL, or when the rehearsal cannot run (`preflightError` says why), it is `not_verified`, the plan and the lists are `null` and `wouldRefuse` is `true`. Nothing persists. |
 | `--output <dir>` | string | `./generated` | Read the SQL from folders under `<dir>`. |
 | `--prefix <name>` | string | `accessnexus` | Policy name prefix (used by the staleness check). |
 | `--schema <path>` | string | `config.schema` or `./accessnexus.schema.ts` | Schema file (used by the staleness check). |
@@ -540,7 +540,9 @@ interface PushResult {
   plan: Array<{ category: 'migrations' | 'policies' | 'triggers' | 'rpcs'; files: string[] }>;
   destructive?: DestructiveStatement[];                   // --dry-run only: all migration files
   foreignPolicies?: ForeignPolicy[] | null;               // --dry-run only: null = no database URL, not checked
-  wouldRefuse?: boolean;                                  // --dry-run only: foreign policies/triggers without their --replace-* flag, or livePlan blockers/failed
+  preflightStatus?: 'passed' | 'blocked' | 'not_verified'; // --dry-run: not_verified = no database URL, or the rehearsal could not run (see preflightError)
+  preflightError?: { code: string; message: string; hint?: string } | null; // --dry-run: why the rehearsal could not run, e.g. DB_CONNECTION_FAILED, PUSH_LOCKED
+  wouldRefuse?: boolean; // --dry-run: preflightStatus !== 'passed' (blocked: foreign policies/triggers without their --replace-* flag, or livePlan blockers/failed)
   livePlan?: LivePlan | null;                             // --dry-run only: null = no database URL (or unreachable)
   applied: string[];
   droppedPolicies: ForeignPolicy[];                       // dropped by --replace-foreign-policies

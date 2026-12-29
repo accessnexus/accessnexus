@@ -106,7 +106,7 @@ Renames are detected heuristically. A statement that drops a table or column, or
 | Refuse pending migrations that destroy data, unless `--allow-destructive` | `DESTRUCTIVE_MIGRATION` |
 | Apply files: migrations → rpcs → policies → triggers, then commit | `PUSH_FAILED` (the whole push is rolled back) |
 
-Nothing is applied when any check before the last step fails. `push --dry-run` stops after the schema check: it lists the plan and any destructive statements without connecting.
+Nothing is applied when any check before the last step fails. `push --dry-run` lists the plan and any destructive statements; with a database URL it also rehearses the push in a rolled-back transaction, and without one it reports `preflightStatus: 'not_verified'`.
 
 ### The tracking table
 
