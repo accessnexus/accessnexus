@@ -32,8 +32,9 @@ export function renderAgentsBlock(options: AgentsBlockOptions): string {
 
 This project's Supabase database — tables, columns, RLS policies, roles, triggers and
 RPCs — is defined in TypeScript in \`${schemaPath}\` and compiled to SQL by AccessNexus.
-Full reference for agents (API, recipes, error codes): \`node_modules/accessnexus/llms.txt\`.
-Read it before changing anything database-related.
+Reference for agents: \`node_modules/accessnexus/llms.txt\` (rules, workflow, schema, policies).
+Read it before changing anything database-related; its index says which topic file in
+\`node_modules/accessnexus/llms/\` to open for the rest (multi-tenant, triggers, SDK, CLI, error codes).
 
 Rules:
 - \`${schemaPath}\` is the single source of truth. Never write SQL migrations or RLS
@@ -60,7 +61,10 @@ Rules:
   \`blockers\` and \`failed\` with the user, and only push when the user asked for it. Never add \`--allow-destructive\` (drops
   tables/columns), \`--replace-foreign-policies\` (drops the database's own RLS policies that
   FOREIGN_POLICIES lists), \`--replace-foreign-triggers\` (drops the triggers FOREIGN_TRIGGERS
-  lists) or \`--seed\` without the user's explicit OK.
+  lists) or \`--seed\` without the user's explicit OK. \`push --seed\` is not atomic: when the
+  seed fails, the SQL is already applied.
+- Never set \`allowAnon: true\` on an RPC (or keep one \`init\` imported) without the user's
+  explicit OK: anyone with the anon key can call it without signing in.
 - Every table the app reads or writes must have \`policies\` for select/insert/update/delete.
   No policies = deny-all (the client gets nothing). Use \`policy.none()\` to block an
   operation; never add \`enableRLS: false\` (it opens the table to anyone with the anon key).

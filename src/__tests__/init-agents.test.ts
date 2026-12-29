@@ -43,6 +43,10 @@ describe('renderAgentsBlock', () => {
     expect(BLOCK.indexOf('accessnexus diff --json')).toBeLessThan(BLOCK.indexOf('accessnexus generate --json'));
     // The wrapper init writes is the user's to edit.
     expect(BLOCK).toContain('are yours');
+    // What needs a person's approval.
+    for (const risky of ['--allow-destructive', '--replace-foreign-policies', '--replace-foreign-triggers', '--seed', 'allowAnon: true']) {
+      expect(BLOCK).toContain(risky);
+    }
   });
 });
 

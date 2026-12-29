@@ -49,7 +49,7 @@ function extractSnippets(file) {
 const args = process.argv.slice(2);
 const files = args.length > 0
   ? args.map((f) => resolve(f))
-  : [join(ROOT, 'llms.txt'), join(ROOT, 'README.md'), ...markdownFiles(join(ROOT, 'docs'))];
+  : [join(ROOT, 'llms.txt'), join(ROOT, 'README.md'), ...markdownFiles(join(ROOT, 'llms')), ...markdownFiles(join(ROOT, 'docs'))];
 
 const snippets = files.flatMap(extractSnippets);
 rmSync(OUT, { recursive: true, force: true });

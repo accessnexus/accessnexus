@@ -75,7 +75,7 @@ export const trigger = {
    * @param options.columns - Only log specific columns (default: all)
    * @example
    * ```ts
-   * // The target table must exist in the schema (see the audit-log recipe in llms.txt).
+   * // The target table must exist in the schema (see the audit-log recipe in llms/triggers-rpcs.md).
    * triggers: [trigger.auditLog({ table: 'audit_log', columns: ['status'] })]
    * ```
    */

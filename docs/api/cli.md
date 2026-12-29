@@ -494,7 +494,7 @@ interface DiffResult {
   hint?: string;        // set when a database URL is configured: points to diff --against-db
 }
 
-// diff --against-db: the live plan (PlanChange, RiskyChange and LivePlan are spelled out in llms.txt)
+// diff --against-db: the live plan (PlanChange, RiskyChange and LivePlan are spelled out in llms/json.md)
 interface DiffAgainstDbResult extends LivePlan {
   ok: boolean;          // false with --check and changes (LIVE_DB_CHANGES) or when the push would fail (PUSH_WOULD_FAIL)
   command: 'diff'; version: string;

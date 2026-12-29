@@ -6,7 +6,19 @@ All notable changes to `accessnexus` are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0-next] - 2026-12-29
+
 ### Changed
+
+- Agent reference split by topic. `llms.txt` went from about 125,000 to 33,000 characters and keeps
+  what every task needs: RLS rules, workflow, command map, schema and policies. The rest moved to
+  `llms/*.md`, also in the package (`multi-tenant`, `triggers-rpcs`, `sdk`, `realtime-functions`,
+  `testing`, `cli`, `errors`, `json`), and `llms.txt` has the index.
+- Agent instructions: the main workflow now lists the actions that need the user's explicit OK
+  (`--allow-destructive`, `--replace-foreign-policies`, `--replace-foreign-triggers`, `--seed`,
+  `allowAnon`, `enableRLS: false`) and warns that `push --seed` is not atomic: when the seed fails,
+  the SQL is already applied. The `AGENTS.md` block `init` writes says the same about `--seed` and
+  `allowAnon`; run `npx accessnexus init --yes` again to refresh it.
 
 - `test-db up` / `TEST_DB_STANDINS_SQL`: `auth.role()` and `auth.email()` now read
   `request.jwt.claims` as GoTrue's versions do (the bare `supabase/postgres` image only reads the

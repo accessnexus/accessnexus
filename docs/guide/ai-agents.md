@@ -6,7 +6,20 @@ Most AccessNexus users never type its commands themselves: they ask Claude Code,
 
 ### `llms.txt`, shipped in the package
 
-Every install includes `node_modules/accessnexus/llms.txt`: the complete agent reference, versioned with the package you installed. It covers the mental model, the standard workflow, the full API with examples that typecheck against the source, recipes (owner-only, public read, multi-tenant with roles, child of a tenant resource, column-scoped updates, audit log), the RLS rules agents must not break, the `--json` output shapes and every error code with its fix.
+Every install includes `node_modules/accessnexus/llms.txt`, versioned with the package you installed. It holds what every task needs: the mental model, the standard workflow, the actions that need your approval, the RLS rules agents must not break, a map of the commands, and the schema and policy API. Its index points to one file per topic in `node_modules/accessnexus/llms/`, so an agent loads only what the task needs:
+
+| File | Covers |
+| --- | --- |
+| `multi-tenant.md` | Orgs, teams, roles, invitations and their recipes |
+| `triggers-rpcs.md` | Triggers, audit log, column-scoped updates, RPCs |
+| `sdk.md` | The generated SDK and the TanStack Query helpers |
+| `realtime-functions.md` | Realtime and Edge Functions |
+| `testing.md` | Access tests (`simulate`) and RLS tests (`test-db`) |
+| `cli.md` | Every command and flag, config and seed |
+| `errors.md` | Every error code with its fix |
+| `json.md` | The `--json` output shapes |
+
+The examples typecheck against the source.
 
 Because it lives in `node_modules`, the agent always reads the reference for the installed version, not a web page that may be ahead or behind.
 
@@ -33,8 +46,9 @@ The block sits between markers, so it can be updated without touching the rest o
 
 This project's Supabase database — tables, columns, RLS policies, roles, triggers and
 RPCs — is defined in TypeScript in `accessnexus.schema.ts` and compiled to SQL by AccessNexus.
-Full reference for agents (API, recipes, error codes): `node_modules/accessnexus/llms.txt`.
-Read it before changing anything database-related.
+Reference for agents: `node_modules/accessnexus/llms.txt` (rules, workflow, schema, policies).
+Read it before changing anything database-related; its index says which topic file in
+`node_modules/accessnexus/llms/` to open for the rest (multi-tenant, triggers, SDK, CLI, error codes).
 ...
 <!-- accessnexus:end -->
 ```
@@ -56,7 +70,7 @@ Without a TTY, every command runs non-interactively. The only command that asks 
 {
   "ok": false,
   "command": "init",
-  "version": "0.4.4-next",
+  "version": "0.5.0-next",
   "error": {
     "code": "INIT_NOT_INTERACTIVE",
     "message": "init asks questions, but there is no terminal to answer them (stdin is not a TTY)",
@@ -81,7 +95,7 @@ npx accessnexus validate --json
 {
   "ok": true,
   "command": "validate",
-  "version": "0.4.4-next",
+  "version": "0.5.0-next",
   "schemaPath": "./accessnexus.schema.ts",
   "mode": "manual",
   "tables": [

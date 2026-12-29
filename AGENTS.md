@@ -27,8 +27,8 @@ message and stop — no attribution footer of any kind.
 ## Project
 
 > This file is for agents **contributing to AccessNexus itself**. The agent reference for projects
-> that *use* AccessNexus is `llms.txt` (shipped in the npm package) plus the block `accessnexus init`
-> writes into the user's own `AGENTS.md` (`src/cli/init/agents.ts`). Keep `llms.txt` true
+> that *use* AccessNexus is `llms.txt` plus `llms/*.md` (shipped in the npm package) plus the block `accessnexus init`
+> writes into the user's own `AGENTS.md` (`src/cli/init/agents.ts`). Keep them true
 > whenever you change the public API, CLI flags, error codes or `--json` shapes.
 
 **AccessNexus** — a schema-first engine for Supabase, published as **`accessnexus`**. You define your data
@@ -68,7 +68,8 @@ examples/        # fullstack-saas.schema.ts + seed — reference schema exercisi
 generated/       # committed generated output (migrations, policies, triggers, rpcs, sdk)
 docs/            # VitePress site (English at the root, Portuguese under docs/pt/); private
                  #   notes in docs/ are gitignored and excluded from the build
-llms.txt         # agent reference shipped to users (every ts snippet must typecheck)
+llms.txt         # agent reference shipped to users: rules, workflow, schema, policies, index (every ts snippet must typecheck)
+llms/            # its topic files (cli, errors, json, multi-tenant, triggers-rpcs, sdk, realtime-functions, testing), also shipped
 dist/            # build output — NOT committed (built by `prepare` / `prepublishOnly`)
 ```
 
@@ -87,7 +88,7 @@ npm run generate:example    # build + regenerate generated/ from accessnexus.con
 node dist/cli/index.js <cmd>  # CLI from a build: init | generate | diff | push | seed | validate | simulate | help
 npm run build               # clean tsc build to dist/
 npm run typecheck           # tsc --noEmit for src/ and examples/
-npm run docs:snippets       # typecheck every ts snippet importing 'accessnexus' (llms.txt, README, docs/)
+npm run docs:snippets       # typecheck every ts snippet importing 'accessnexus' (llms.txt, llms/, README, docs/)
 npm run docs:dev            # docs site locally (docs:build fails on dead links)
 # Integration tests against a real Supabase Postgres (`node dist/cli/index.js test-db up --port 55439`
 # starts one prepared; the default port is 55433; see the file headers, and sdk.integration.test.ts for PostgREST):
@@ -147,7 +148,8 @@ ACCESSNEXUS_TEST_DB_URL=postgres://postgres:postgres@127.0.0.1:55439/postgres np
 - **CLI contract (users are mostly coding agents):** `--json` prints exactly one JSON object;
   exit codes 0 / 1 (user-fixable) / 2 (internal); errors are `CliError(code, message, { hint })`
   with no stack trace unless `--verbose`/`DEBUG=accessnexus`; nothing prompts without a TTY.
-  New error codes, flags or JSON fields must be documented in `llms.txt` and covered by tests.
+  New error codes, flags or JSON fields must be documented in `llms/` (`errors.md`, `cli.md`, `json.md`) and covered by tests.
+  Keep `llms.txt` itself short: safety rules stay there, details go to the topic files.
 - **TypeScript, ESM.** `type: module`, explicit `.js` import specifiers in source. Match the
   surrounding style; no new deps without reason (runtime stays lean — `@supabase/supabase-js`
   is a peer dep).
@@ -160,6 +162,6 @@ ACCESSNEXUS_TEST_DB_URL=postgres://postgres:postgres@127.0.0.1:55439/postgres np
 2. If a generator changed: `npm run generate:example` run, `generated/` diff reviewed (only
    intended SQL changes).
 3. `npm run typecheck` clean; `npm run build` and `npm pack --dry-run` succeed.
-4. Docs still true: `README.md`, `llms.txt`, `docs/` (English and Portuguese pages together),
+4. Docs still true: `README.md`, `llms.txt`, `llms/`, `docs/` (English and Portuguese pages together),
    `CHANGELOG.md`; `npm run docs:snippets` and `npm run docs:build` pass.
 5. Commit message follows Conventional Commits with **no AI co-author / attribution**.

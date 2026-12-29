@@ -1005,7 +1005,7 @@ function checkTenantParents(ctx: Ctx, tableName: string, def: any): void {
         + `tenant can attach ${tableName} rows to another tenant's ${parentName}`,
       hint: `Add trigger.sameTenant({ column: '${column}', references: '${parentName}', tenantColumn: '${own}'`
         + `${theirs !== own ? `, referencesTenantColumn: '${theirs}'` : ''} }) and `
-        + `trigger.lockColumns({ columns: ['${own}'] }) (see the "Child of a tenant resource" recipe in llms.txt).`,
+        + `trigger.lockColumns({ columns: ['${own}'] }) (see the "Child of a tenant resource" recipe in node_modules/accessnexus/llms/multi-tenant.md).`,
     });
   }
 }
@@ -1215,7 +1215,7 @@ function checkTrigger(ctx: Ctx, tableName: string, path: string, t: any): void {
           code: 'UNKNOWN_TABLE',
           path,
           message: `trigger.auditLog target table "${t.table}" is not in the schema`,
-          hint: 'Add an audit table (see the "audit log" recipe in node_modules/accessnexus/llms.txt) or fix the name.',
+          hint: 'Add an audit table (see the "audit log" recipe in node_modules/accessnexus/llms/triggers-rpcs.md) or fix the name.',
         });
       } else {
         checkAuditTarget(ctx, tableName, path, String(t.table), target);

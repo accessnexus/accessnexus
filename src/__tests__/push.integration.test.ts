@@ -12,7 +12,7 @@
 //
 // The tests DROP every table in the public schema of that database.
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -113,9 +113,11 @@ function writeSchema(body: string): void {
   writeFileSync(join(cwd, 'accessnexus.schema.ts'), `import { defineSchema, definePermissions, table, policy, trigger, rpc } from '${SRC_INDEX}';\n${body}`);
 }
 
-/** The ```ts block of llms.txt that contains `marker`, importing from this checkout. */
+/** The ```ts block of llms.txt or llms/*.md that contains `marker`, importing from this checkout. */
 function llmsRecipe(marker: string): string {
-  const llms = readFileSync(resolve(__dirname, '../../llms.txt'), 'utf-8');
+  const topics = resolve(__dirname, '../../llms');
+  const files = [resolve(__dirname, '../../llms.txt'), ...readdirSync(topics).sort().map((f) => join(topics, f))];
+  const llms = files.map((f) => readFileSync(f, 'utf-8')).join('\n');
   const block = [...llms.matchAll(/```ts\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes(marker));
   if (!block) throw new Error(`llms.txt has no ts block containing ${marker}`);
   return block.replaceAll("from 'accessnexus'", `from '${SRC_INDEX}'`);

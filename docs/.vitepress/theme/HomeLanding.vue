@@ -35,6 +35,8 @@ const COPY = {
       { k: "validate", t: "Validate before push", d: "Unknown columns, open writes, impersonation and cross-tenant holes are caught before SQL reaches the database." },
       { k: "fast", t: "Fast policies", d: "(SELECT auth.uid()) runs once per query, and policy columns are indexed for you." },
       { k: "drift", t: "Drift-checked pushes", d: "Content-hashed migrations under an advisory lock. Edited history is refused." },
+      { k: "audit", t: "Audit what you have", d: "npx accessnexus audit shows who can read and write each table of a live Supabase project. Read-only, no schema file." },
+      { k: "simulate", t: "Access tests in CI", d: "State who can and cannot do what. simulate checks it against your policies without a database, and fails the build when access is wrong." },
     ],
     agentTitle: "Your agent already knows the rules.",
     agentLead: "init writes the contract into your project's AGENTS.md. The agent edits one schema file, validates, and ships SQL that holds.",
@@ -66,6 +68,8 @@ const COPY = {
       { k: "validate", t: "Valide antes do push", d: "Colunas inexistentes, escrita aberta, personificação e furos entre tenants são pegos antes do SQL chegar ao banco." },
       { k: "fast", t: "Policies rápidas", d: "(SELECT auth.uid()) roda uma vez por consulta, e as colunas das policies ganham índice." },
       { k: "drift", t: "Push com detecção de drift", d: "Migrations com hash de conteúdo sob advisory lock. Histórico editado é recusado." },
+      { k: "audit", t: "Audite o que já existe", d: "npx accessnexus audit mostra quem lê e escreve em cada tabela de um projeto Supabase no ar. Somente leitura, sem arquivo de schema." },
+      { k: "simulate", t: "Testes de acesso na CI", d: "Declare quem pode e quem não pode fazer o quê. O simulate confere com as suas policies, sem banco, e quebra o build quando o acesso está errado." },
     ],
     agentTitle: "Seu agente já conhece as regras.",
     agentLead: "O init escreve o contrato no AGENTS.md do projeto. O agente edita um arquivo de schema, valida e entrega SQL que se sustenta.",
@@ -85,6 +89,8 @@ const ICONS: Record<string, string[]> = {
   agents: ["m4 17 6-6-6-6", "M12 19h8"],
   validate: ["M21.8 10A10 10 0 1 1 17 3.34", "m9 11 3 3L22 4"],
   fast: ["M13 2 3 14h9l-1 8 10-12h-9l1-8z"],
+  audit: ["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z", "m21 21-4.3-4.3"],
+  simulate: ["M9 2v6L4 18a3 3 0 0 0 2.7 4h10.6a3 3 0 0 0 2.7-4L15 8V2", "M8 2h8", "M7 15h10"],
   drift: ["M6 3v12", "M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M18 9a9 9 0 0 1-9 9"],
 };
 
@@ -187,7 +193,7 @@ async function copy() {
     <!-- Bento -->
     <section class="block">
       <div class="bento">
-        <div v-for="(item, i) in t.bento" :key="item.k" class="cell" :class="{ wide: i === 0 || i === 3 || i === 4 }">
+        <div v-for="(item, i) in t.bento" :key="item.k" class="cell" :class="{ wide: i === 0 || i === 3 || i === 4 || i === 7 }">
           <div class="cell-head">
           <span class="icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">

@@ -6,7 +6,20 @@ A maioria dos usuários do AccessNexus nunca digita os comandos: eles pedem ao C
 
 ### `llms.txt`, incluído no pacote {#llms-txt-shipped-in-the-package}
 
-Toda instalação inclui `node_modules/accessnexus/llms.txt`: a referência completa para agentes, versionada junto com o pacote instalado. Ela cobre o modelo mental, o fluxo padrão, a API inteira com exemplos que passam no typecheck contra o código-fonte, receitas (só o dono, leitura pública, multi-tenant com roles, filho de um recurso do tenant, updates restritos a colunas, audit log), as regras de RLS que agentes não podem quebrar, os formatos de saída do `--json` e todos os error codes com a respectiva correção.
+Toda instalação inclui `node_modules/accessnexus/llms.txt`, versionado junto com o pacote instalado. Ele traz o que toda tarefa precisa: o modelo mental, o fluxo padrão, as ações que exigem a sua aprovação, as regras de RLS que agentes não podem quebrar, um mapa dos comandos e a API de schema e policies. O índice dele aponta para um arquivo por assunto em `node_modules/accessnexus/llms/`, então o agente carrega só o que a tarefa pede:
+
+| Arquivo | Cobre |
+| --- | --- |
+| `multi-tenant.md` | Orgs, times, roles, convites e suas receitas |
+| `triggers-rpcs.md` | Triggers, audit log, updates restritos a colunas, RPCs |
+| `sdk.md` | O SDK gerado e os helpers de TanStack Query |
+| `realtime-functions.md` | Realtime e Edge Functions |
+| `testing.md` | Testes de acesso (`simulate`) e testes de RLS (`test-db`) |
+| `cli.md` | Todos os comandos e flags, config e seed |
+| `errors.md` | Todos os error codes com a respectiva correção |
+| `json.md` | Os formatos de saída do `--json` |
+
+Os exemplos passam no typecheck contra o código-fonte.
 
 Como ela fica em `node_modules`, o agente sempre lê a referência da versão instalada, e não uma página web que pode estar adiantada ou atrasada.
 
@@ -33,8 +46,9 @@ O bloco fica entre marcadores, então pode ser atualizado sem tocar no resto do 
 
 This project's Supabase database — tables, columns, RLS policies, roles, triggers and
 RPCs — is defined in TypeScript in `accessnexus.schema.ts` and compiled to SQL by AccessNexus.
-Full reference for agents (API, recipes, error codes): `node_modules/accessnexus/llms.txt`.
-Read it before changing anything database-related.
+Reference for agents: `node_modules/accessnexus/llms.txt` (rules, workflow, schema, policies).
+Read it before changing anything database-related; its index says which topic file in
+`node_modules/accessnexus/llms/` to open for the rest (multi-tenant, triggers, SDK, CLI, error codes).
 ...
 <!-- accessnexus:end -->
 ```
@@ -56,7 +70,7 @@ Sem TTY, todo comando roda de forma não interativa. O único comando que faz pe
 {
   "ok": false,
   "command": "init",
-  "version": "0.4.4-next",
+  "version": "0.5.0-next",
   "error": {
     "code": "INIT_NOT_INTERACTIVE",
     "message": "init asks questions, but there is no terminal to answer them (stdin is not a TTY)",
@@ -81,7 +95,7 @@ npx accessnexus validate --json
 {
   "ok": true,
   "command": "validate",
-  "version": "0.4.4-next",
+  "version": "0.5.0-next",
   "schemaPath": "./accessnexus.schema.ts",
   "mode": "manual",
   "tables": [

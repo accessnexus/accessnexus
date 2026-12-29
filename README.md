@@ -386,8 +386,9 @@ Most AccessNexus users will drive it through an agent (Claude Code, Cursor, Code
 package is designed for that:
 
 - **[`llms.txt`](https://unpkg.com/accessnexus/llms.txt)** ships in the package (`node_modules/accessnexus/llms.txt`): the
-  full API with compiling examples, the agent workflow, recipes, RLS rules and every error
-  code. Point your agent at it.
+  RLS rules, the agent workflow, the schema and policy API and an index of the topic files in
+  `llms/` (multi-tenant, triggers and RPCs, SDK, CLI, tests, every error code). Agents load only
+  what the task needs, and every example compiles. Point your agent at it.
 - **`accessnexus init`** writes a marked `<!-- accessnexus:start -->` block into the project's
   `AGENTS.md` (and a pointer in `CLAUDE.md` if present) telling agents the rules: the schema is
   the source of truth, never edit generated SQL, `validate → diff → generate`, `simulate` when the project has access tests, dry-run before
@@ -504,7 +505,7 @@ See [`examples/fullstack-saas.schema.ts`](https://github.com/accessnexus/accessn
 multi-tenant project-management SaaS exercising every feature (permissions, policies, triggers,
 RPCs, seed, soft delete, enums, references). Its generated output lives in
 [`generated/`](https://github.com/accessnexus/accessnexus/tree/main/generated). The recipes in
-`llms.txt` cover the same patterns in copy-paste form.
+`llms.txt` and `llms/` cover the same patterns in copy-paste form.
 
 ## Project layout
 
@@ -563,7 +564,7 @@ payload against a strict allowlist and stores no IP or user agent). It is not pa
 
 ## Status
 
-`v0.4.4-next` — current release on npm. Only the **Supabase** adapter exists. Ships as a single
+`v0.5.0-next` — current release on npm. Only the **Supabase** adapter exists. Ships as a single
 package (`accessnexus`). See the [CHANGELOG](CHANGELOG.md).
 
 ## License
