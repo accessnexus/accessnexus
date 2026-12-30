@@ -4,9 +4,14 @@
 
 # AccessNexus
 
-> **The missing schema layer for Supabase.** Define your schema and access rules in
-> TypeScript — AccessNexus generates migrations, RLS policies, RBAC, triggers, RPCs, and a
-> typed client SDK.
+> **Prove who can access what in your Supabase.** Define access rules in TypeScript.
+> AccessNexus generates the RLS, tests who gets in before you deploy, and audits the database
+> you already run.
+
+```bash
+npx accessnexus audit      # who can read and write each table of a live project (read-only)
+npx accessnexus simulate   # access tests against your rules, no database needed
+```
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![npm](https://img.shields.io/npm/v/accessnexus.svg)](https://www.npmjs.com/package/accessnexus)

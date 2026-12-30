@@ -14,13 +14,20 @@ const link = (path: string) => withBase(`${prefix.value}${path}`);
 const COPY = {
   en: {
     badge: `v${version} · Built for AI coding agents`,
-    title: ["Row-level security", "you can trust."],
-    lead: "Define tables and access rules in TypeScript. AccessNexus generates correct RLS, RBAC, migrations and a typed SDK for Supabase — in a form your coding agent can't get wrong.",
+    title: ["Prove who can access", "what in your Supabase."],
+    lead: "Define access rules in TypeScript. AccessNexus generates the RLS, tests who gets in before you deploy, and audits the database you already run.",
+    audit: "Audit your project",
+    proofTitle: "Your AI agent writes the rules. AccessNexus checks them.",
+    proofLead: "Say who may do what. A rule that opens too much fails the build, and an audit shows what your live database exposes today.",
+    simTitle: "Before the deploy",
+    simText: "An edit let viewers change tasks. The access test caught it, without a database.",
+    auditTitle: "On the live database",
+    auditText: "Who can read and write each table. Read-only, no schema file needed.",
     start: "Get started",
     why: "Why AccessNexus",
     copied: "Copied",
     codeTitle: "One rule in TypeScript. Correct SQL in Postgres.",
-    codeLead: "Write the intent. AccessNexus writes the SQL — and gets right the details that break in production.",
+    codeLead: "Write the intent. AccessNexus writes the SQL, including the details that break in production.",
     after: "generated SQL",
     goods: [
       "ENABLE + FORCE RLS: not even the table owner skips it",
@@ -39,21 +46,28 @@ const COPY = {
       { k: "simulate", t: "Access tests in CI", d: "State who can and cannot do what. simulate checks it against your policies without a database, and fails the build when access is wrong." },
     ],
     agentTitle: "Your agent already knows the rules.",
-    agentLead: "init writes the contract into your project's AGENTS.md. The agent edits one schema file, validates, and ships SQL that holds.",
+    agentLead: "init writes the contract into your project's AGENTS.md. The agent edits one schema file, and every change is validated before it reaches the database.",
     prompt: "Add a projects table: org members read, admins create and update, only the owner deletes.",
-    ctaTitle: "Stop hand-writing policies.",
-    ctaLead: "Start with one table. Keep every rule in one file.",
+    ctaTitle: "Find out what your database exposes.",
+    ctaLead: "Start with a read-only audit, or define your first table.",
     docs: "Read the docs",
   },
   pt: {
     badge: `v${version} · Feito para agentes de IA`,
-    title: ["Row-level security", "em que você confia."],
-    lead: "Defina tabelas e regras de acesso em TypeScript. O AccessNexus gera RLS, RBAC, migrations e um SDK tipado corretos para o Supabase — num formato que o seu agente não consegue errar.",
+    title: ["Prove quem acessa", "o quê no seu Supabase."],
+    lead: "Defina as regras de acesso em TypeScript. O AccessNexus gera o RLS, testa quem consegue entrar antes do deploy e audita o banco que já está no ar.",
+    audit: "Auditar meu projeto",
+    proofTitle: "Seu agente de IA escreve as regras. O AccessNexus confere.",
+    proofLead: "Diga quem pode fazer o quê. Uma regra que abre demais quebra o build, e a auditoria mostra o que o seu banco expõe hoje.",
+    simTitle: "Antes do deploy",
+    simText: "Uma edição liberou tarefas para viewers. O teste pegou, sem banco.",
+    auditTitle: "No banco que está no ar",
+    auditText: "Quem lê e escreve em cada tabela. Somente leitura, sem arquivo de schema.",
     start: "Começar",
     why: "Por que AccessNexus",
     copied: "Copiado",
     codeTitle: "Uma regra em TypeScript. SQL correto no Postgres.",
-    codeLead: "Escreva a intenção. O AccessNexus escreve o SQL — e acerta os detalhes que quebram em produção.",
+    codeLead: "Escreva a intenção. O AccessNexus escreve o SQL, inclusive os detalhes que quebram em produção.",
     after: "SQL gerado",
     goods: [
       "ENABLE + FORCE RLS: nem o dono da tabela escapa",
@@ -72,10 +86,10 @@ const COPY = {
       { k: "simulate", t: "Testes de acesso na CI", d: "Declare quem pode e quem não pode fazer o quê. O simulate confere com as suas policies, sem banco, e quebra o build quando o acesso está errado." },
     ],
     agentTitle: "Seu agente já conhece as regras.",
-    agentLead: "O init escreve o contrato no AGENTS.md do projeto. O agente edita um arquivo de schema, valida e entrega SQL que se sustenta.",
+    agentLead: "O init escreve o contrato no AGENTS.md do projeto. O agente edita um arquivo de schema, e cada mudança é validada antes de chegar ao banco.",
     prompt: "Adicione uma tabela projects: membros da org leem, admins criam e editam, só o dono apaga.",
-    ctaTitle: "Pare de escrever policies à mão.",
-    ctaLead: "Comece com uma tabela. Mantenha todas as regras num arquivo só.",
+    ctaTitle: "Descubra o que o seu banco expõe.",
+    ctaLead: "Comece por uma auditoria somente leitura ou defina a sua primeira tabela.",
     docs: "Ler a documentação",
   },
 };
@@ -126,7 +140,7 @@ const SQL: Tok[][] = [
 ];
 
 
-const INSTALL = "npx accessnexus init --yes";
+const INSTALL = "npx accessnexus audit";
 const copied = ref(false);
 async function copy() {
   try {
@@ -156,7 +170,7 @@ async function copy() {
         </h1>
         <p class="lead">{{ t.lead }}</p>
         <div class="actions">
-          <a class="btn primary" :href="link('/guide/quick-start')">{{ t.start }}</a>
+          <a class="btn primary" :href="link('/guide/audit')">{{ t.audit }}</a>
           <button class="install" type="button" @click="copy">
             <span class="dollar">$</span>
             <code>{{ INSTALL }}</code>
@@ -166,6 +180,44 @@ async function copy() {
       </div>
       <div class="hero-demo">
         <HeroRls />
+      </div>
+    </section>
+
+    <!-- Proof: trimmed output of real runs (examples/saas-teams with viewers added to tasks.update; a test database) -->
+    <section class="block">
+      <h2>{{ t.proofTitle }}</h2>
+      <p class="sub">{{ t.proofLead }}</p>
+      <div class="split proof">
+        <div>
+          <h3>{{ t.simTitle }}</h3>
+          <p>{{ t.simText }}</p>
+          <div class="pane">
+            <div class="pane-head"><span class="dots"><i /><i /><i /></span>npx accessnexus simulate</div>
+<pre tabindex="0"><code><span class="c-ok">✓</span> outsiders cannot read tasks (erin)  <span class="c-m">denied</span>
+<span class="c-ok">✓</span> a viewer cannot create tasks  <span class="c-m">denied</span>
+<span class="c-ok">✓</span> a member edits a task  <span class="c-m">allowed</span>
+<span class="c-bad">✗ a viewer cannot edit a task  allowed</span>
+    <span class="c-bad">expected deny, got allow</span>
+    update USING on the existing row → true
+      belongsTo('org_id', org_members
+        where role in [owner, admin, member, <span class="c-bad">viewer</span>])</code></pre>
+          </div>
+        </div>
+        <div>
+          <h3>{{ t.auditTitle }}</h3>
+          <p>{{ t.auditText }}</p>
+          <div class="pane">
+            <div class="pane-head"><span class="dots"><i /><i /><i /></span>npx accessnexus audit</div>
+<pre tabindex="0"><code><span class="c-m">table            anon        authenticated</span>
+public.invoices  <span class="c-bad">read: all</span>   read: all
+                 <span class="c-bad">write: all</span>  write: all
+public.messages  <span class="c-bad">read: all</span>   read: all
+public.profiles  <span class="c-ok">—</span>           read: own  write: own
+
+<span class="c-bad">[critical] public.invoices  RLS_DISABLED</span>
+<span class="c-bad">[critical] public.invoices  ANON_WRITE_ALL</span></code></pre>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -232,7 +284,8 @@ async function copy() {
       <h2>{{ t.ctaTitle }}</h2>
       <p class="sub">{{ t.ctaLead }}</p>
       <div class="actions center">
-        <a class="btn primary" :href="link('/guide/quick-start')">{{ t.start }}</a>
+        <a class="btn primary" :href="link('/guide/audit')">{{ t.audit }}</a>
+        <a class="btn ghost" :href="link('/guide/quick-start')">{{ t.start }}</a>
         <a class="btn ghost" :href="link('/guide/introduction')">{{ t.docs }}</a>
       </div>
     </section>
@@ -358,8 +411,9 @@ section {
 
 h1 {
   margin: 28px 0 0;
-  font-size: clamp(40px, 6vw, 68px);
-  line-height: 1.02;
+  font-size: clamp(36px, 4.2vw, 54px);
+  line-height: 1.06;
+  text-wrap: balance;
   font-weight: 700;
   letter-spacing: -0.045em;
 }
@@ -465,6 +519,7 @@ h2 {
   padding: 0;
   text-align: center;
   font-size: clamp(28px, 4vw, 44px);
+  text-wrap: balance;
   line-height: 1.1;
   font-weight: 700;
   letter-spacing: -0.035em;
@@ -503,6 +558,34 @@ h2 {
   .split {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+.proof {
+  gap: 32px 16px;
+}
+
+.proof > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.proof h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.proof p {
+  margin: 6px 0 16px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--l-muted);
+}
+
+.proof .pane {
+  flex: 1;
 }
 
 .pane,

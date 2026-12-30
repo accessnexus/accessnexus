@@ -177,7 +177,7 @@ export default defineConfig({
       label: "English",
       lang: "en-US",
       description:
-        "Schema-first access control for Supabase: define tables and rules in TypeScript, get correct RLS, RBAC, migrations and a typed SDK. Built for AI coding agents.",
+        "Prove who can access what in your Supabase: define access rules in TypeScript, generate the RLS, test it before you deploy and audit the live database.",
       themeConfig: {
         nav: [
           { text: "Guide", link: "/guide/introduction", activeMatch: "/guide/" },
@@ -200,7 +200,7 @@ export default defineConfig({
       lang: "pt-BR",
       link: "/pt/",
       description:
-        "Controle de acesso schema-first para Supabase: defina tabelas e regras em TypeScript e receba RLS, RBAC, migrations e um SDK tipado corretos. Feito para agentes de IA.",
+        "Prove quem acessa o quê no seu Supabase: defina as regras em TypeScript, gere o RLS, teste antes do deploy e audite o banco que está no ar.",
       themeConfig: {
         nav: [
           { text: "Guia", link: "/pt/guide/introduction", activeMatch: "/pt/guide/" },

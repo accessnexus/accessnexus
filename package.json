@@ -1,7 +1,7 @@
 {
   "name": "accessnexus",
   "version": "0.6.0-next",
-  "description": "The missing schema layer for Supabase: define tables and access rules in TypeScript, get migrations, RLS policies, triggers, RPCs and a typed SDK. Built for AI coding agents.",
+  "description": "Prove who can access what in your Supabase: define access rules in TypeScript, generate RLS policies, migrations and a typed SDK, test access before you deploy and audit the live database.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "type": "module",

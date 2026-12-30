@@ -571,7 +571,7 @@ function helpJson(topic: CommandName | null): Record<string, unknown> {
 function printHelp() {
   const rows = COMMAND_NAMES.map((name) => `  ${name.padEnd(10)} ${COMMANDS[name].summary}`).join('\n');
   log(`
-${brand()} — The missing schema layer for Supabase
+${brand()} — Prove who can access what in your Supabase
 
 ${paint.bold('Usage:')}
   npx accessnexus <command> [flags]

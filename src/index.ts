@@ -1,6 +1,6 @@
 // ============================================
 // AccessNexus
-// The missing schema layer for Supabase
+// Prove who can access what in your Supabase
 // ============================================
 
 // Core API
