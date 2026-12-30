@@ -5,7 +5,7 @@
 // it never touches other schemas.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { buildMatrix, fetchSnapshot, findHoles, type AuditTable } from '../cli/audit/index.js';
+import { buildMatrix, buildReport, fetchSnapshot, findHoles, renderText, type AuditTable } from '../cli/audit/index.js';
 import type { PgLikeClient } from '../cli/audit/source.js';
 
 const DB_URL = process.env.ACCESSNEXUS_TEST_DB_URL;
@@ -179,7 +179,7 @@ describe.skipIf(!DB_URL)('audit mode B (real Postgres)', () => {
     expect(forTable('t_tenant').filter((f) => f.severity === 'critical' || f.severity === 'high')).toEqual([]);
     expect(forTable('orders').filter((f) => f.id === 'UNCLASSIFIED_POLICY')).toEqual([]);
     // function context comes from the real pg_proc, read-only, and does not change the classification
-    expect(seen.filter((q) => q === 'SELECT').length).toBe(3);
+    expect(seen.filter((q) => q === 'SELECT').length).toBe(5);
     const fnFinding = forTable('t_fn').find((f) => f.id === 'UNCLASSIFIED_POLICY')!;
     expect(fnFinding.severity).toBe('review');
     expect(fnFinding.functionInfo).toHaveLength(2);
@@ -188,5 +188,50 @@ describe.skipIf(!DB_URL)('audit mode B (real Postgres)', () => {
     expect(fnFinding.functionInfo![1]).toMatchObject({ name: 'pg_get_userbyid', found: false });
     expect(forTable('t_nopolicy').length).toBeGreaterThan(0);
     expect(forTable('t_noforce').length).toBeGreaterThan(0);
+  });
+
+  it('finds what RLS cannot see: definer functions, writable role columns and Storage policies', async () => {
+    const KEY = 'k3y-0123456789abcdef0123456789';
+    await admin.query(`
+      GRANT USAGE ON SCHEMA ${S} TO anon, authenticated;
+      CREATE TABLE ${S}.clients (id uuid, name text, phone text);
+      ALTER TABLE ${S}.clients ENABLE ROW LEVEL SECURITY;
+      CREATE TABLE ${S}.people (user_id uuid, name text, role text, is_beta boolean, plan text);
+      ALTER TABLE ${S}.people ENABLE ROW LEVEL SECURITY;
+      GRANT SELECT, UPDATE ON ${S}.people TO authenticated;
+      REVOKE UPDATE ON ${S}.people FROM authenticated;
+      GRANT UPDATE (name, role, is_beta) ON ${S}.people TO authenticated;
+      CREATE POLICY own ON ${S}.people FOR UPDATE TO authenticated USING (user_id = (SELECT auth.uid()));
+      CREATE FUNCTION ${S}.lock_role() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'locked'; END $f$;
+      CREATE TRIGGER lock_role BEFORE UPDATE ON ${S}.people FOR EACH ROW WHEN (NEW.role IS DISTINCT FROM OLD.role) EXECUTE FUNCTION ${S}.lock_role();
+      CREATE FUNCTION ${S}.all_customers(admin_key text) RETURNS SETOF ${S}.clients LANGUAGE plpgsql SECURITY DEFINER AS $f$
+        BEGIN IF admin_key != '${KEY}' THEN RAISE EXCEPTION 'no'; END IF; RETURN QUERY SELECT * FROM ${S}.clients; END $f$;
+      CREATE FUNCTION ${S}.wipe(p_id uuid) RETURNS void LANGUAGE sql SECURITY DEFINER AS $f$ DELETE FROM ${S}.clients WHERE id = p_id $f$;
+      CREATE FUNCTION ${S}.wipe_server(p_id uuid) RETURNS void LANGUAGE sql SECURITY DEFINER AS $f$ DELETE FROM ${S}.clients WHERE id = p_id $f$;
+      REVOKE EXECUTE ON FUNCTION ${S}.wipe_server(uuid) FROM PUBLIC;
+      INSERT INTO ${S}.clients (name, phone) VALUES ('Ana', '555-0100');`);
+    // The bypass is real: a wrong key is refused, null is not.
+    await expect(admin.query(`SELECT * FROM ${S}.all_customers('wrong')`)).rejects.toThrow('no');
+    expect((await admin.query(`SELECT * FROM ${S}.all_customers(NULL)`)).rowCount).toBe(1);
+
+    const run = async () => {
+      const report = buildReport(await fetchSnapshot({ mode: 'db', dbUrl: DB_URL! }));
+      return { report, mine: report.findings.filter((f) => f.table.startsWith(`${S}.`)).map((f) => `${f.severity} ${f.id} ${f.table}`) };
+    };
+    const { report, mine } = await run();
+    expect(mine).toContain(`critical FUNCTION_NULL_BYPASS ${S}.all_customers(admin_key text)`);
+    expect(mine).toContain(`high ANON_FUNCTION_WRITE ${S}.wipe(p_id uuid)`);
+    expect(mine.some((f) => f.includes('wipe_server'))).toBe(false);
+    // role is locked by the trigger, plan has no column grant: only is_beta is left.
+    expect(report.findings.find((f) => f.id === 'SENSITIVE_COLUMN_WRITABLE' && f.table === `${S}.people`)?.columns).toEqual(['is_beta']);
+    // A grant on some columns is write access in the matrix too.
+    expect(report.matrix.find((r) => r.table === `${S}.people`)?.authenticated.write).toBe('own');
+    expect(renderText(report)).not.toContain(KEY);
+    expect(report.coverage.checked).toHaveLength((await admin.query(`SELECT to_regclass('storage.objects') AS r`)).rows[0].r ? 4 : 3);
+
+    // The printed fix works: STRICT closes the bypass and the critical finding.
+    await admin.query(`ALTER FUNCTION ${S}.all_customers(admin_key text) STRICT`);
+    expect((await admin.query(`SELECT * FROM ${S}.all_customers(NULL)`)).rowCount).toBe(0);
+    expect((await run()).mine.some((f) => f.includes('FUNCTION_NULL_BYPASS'))).toBe(false);
   });
 });

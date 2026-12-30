@@ -39,9 +39,26 @@ export interface AuditTable {
   rlsForced: boolean;
   grants: Record<AuditRole, RoleGrants>;
   policies: AuditPolicy[];
+  /** Columns and what `authenticated` may write in them (grants). Absent when the catalog was not asked. */
+  columns?: AuditColumn[];
+  /** Enabled BEFORE row triggers. Bodies are local only. */
+  triggers?: AuditTrigger[];
 }
 
-/** Catalog facts about a custom function an unclassified policy calls. Local only: never in snapshots or telemetry. */
+export interface AuditColumn {
+  name: string;
+  writable: { insert: boolean; update: boolean };
+}
+
+export interface AuditTrigger {
+  events: Array<'insert' | 'update'>;
+  /** The function body. */
+  body: string;
+  /** The WHEN condition, if any. */
+  when?: string;
+}
+
+/** Catalog facts about a function. The body may hold keys: never in reports, snapshots or telemetry. */
 export interface AuditFunction {
   schema: string;
   name: string;
@@ -52,15 +69,25 @@ export interface AuditFunction {
   usesAuthUid: boolean;
   /** Start of the body (prosrc), whitespace collapsed, about 300 characters. */
   definition: string;
+  /** Full body (prosrc), for the local analysis only. */
+  body: string;
+  /** STRICT / RETURNS NULL ON NULL INPUT: Postgres does not run it with a null argument. */
+  strict?: boolean;
+  /** API roles that can execute it (EXECUTE plus USAGE on its schema). */
+  executableBy?: Record<AuditRole, boolean>;
+  /** Result type, e.g. "boolean". */
+  returns?: string;
 }
 
 export interface AuditSnapshot {
   tables: AuditTable[];
   /**
-   * Functions found for the custom calls of unclassified policies (capped). Absent when the catalog was not
-   * asked (fixtures, older callers): a finding then carries no `functionInfo` rather than a false "not found".
+   * Functions of the user schemas (extension-owned and trigger functions left out). Absent when the catalog
+   * was not asked (fixtures, black-box): the report then says functions were not checked.
    */
   functions?: AuditFunction[];
+  /** The function list hit its cap: some were not checked. */
+  functionsTruncated?: boolean;
 }
 
 /**
@@ -90,12 +117,14 @@ export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info' | 'review
 export interface Finding {
   id: string;
   severity: Severity;
-  /** Qualified table name, e.g. "public.invoices". */
+  /** What it is about: a qualified table ("public.invoices"), a function ("public.f(p_id uuid)") or a bucket. */
   table: string;
   message: string;
   remediation: string;
   /** Optional caution to read before applying `remediation` (FORCE_RLS_MISSING, GRANTS_WITHOUT_POLICIES). */
   note?: string;
+  /** SENSITIVE_COLUMN_* only: the columns. */
+  columns?: string[];
   /** UNCLASSIFIED_POLICY only: the offending SQL, whitespace collapsed, truncated. Local output, never telemetry. */
   expression?: string;
   /** UNCLASSIFIED_POLICY only: roles the policy applies to (`public` when none is listed). */
@@ -146,6 +175,13 @@ export interface AuditReport {
   };
   matrix: MatrixRow[];
   findings: Finding[];
+  /** What this run looked at and what it did not: no finding about something not checked means nothing. */
+  coverage: AuditCoverage;
+}
+
+export interface AuditCoverage {
+  checked: string[];
+  notChecked: string[];
 }
 
 export interface AuditJson extends AuditReport {

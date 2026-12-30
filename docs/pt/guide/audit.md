@@ -3,7 +3,7 @@
 Row Level Security é fácil de errar e fácil de esquecer. Uma tabela criada com pressa, uma policy
 colada de um chat, um grant `ALL` que ninguém revisou: qualquer um deles pode deixar dados legíveis
 ou graváveis por quem não deveria. `npx accessnexus audit` responde a uma pergunta sobre um banco
-**em produção**: *quem pode ler e escrever em cada tabela?*
+**em produção**: *quem alcança os seus dados, e como?*
 
 Não precisa de arquivo de schema, é somente leitura e nunca lê dados de linhas.
 
@@ -27,27 +27,62 @@ A saída tem duas partes.
 | `all` | Todas as linhas. Para `anon`, é a tabela inteira para quem tiver a chave pública. |
 | `unclassified` | Uma policy que a auditoria não conseguiu entender. Verifique à mão. |
 
-**Os buracos.** Achados com severidade, como `RLS_DISABLED`, `ANON_WRITE_ALL`, `ANON_READ_ALL`,
-`AUTHENTICATED_WRITE_ALL`, `FORCE_RLS_MISSING`, `GRANTS_WITHOUT_POLICIES`, `ANON_READ_FILTERED` e `UNCLASSIFIED_POLICY`.
-O comando sai com código `1` quando há exposição crítica, então pode barrar um deploy.
+**Os buracos.** Achados com severidade. O comando sai com código `1` quando há exposição crítica, então
+pode barrar um deploy.
+
+| O quê | Achados |
+| --- | --- |
+| Tabelas e policies | `RLS_DISABLED`, `ANON_WRITE_ALL`, `ANON_READ_ALL`, `ANON_READ_FILTERED`, `AUTHENTICATED_WRITE_ALL`, `GRANTS_WITHOUT_POLICIES`, `FORCE_RLS_MISSING`, `UNCLASSIFIED_POLICY` |
+| Funções | `FUNCTION_NULL_BYPASS`, `FUNCTION_HARDCODED_KEY`, `ANON_FUNCTION_WRITE`, `ANON_FUNCTION_READ`, `AUTHENTICATED_FUNCTION_WRITE`, `AUTHENTICATED_FUNCTION_READ` |
+| Colunas | `SENSITIVE_COLUMN_WRITABLE`, `SENSITIVE_COLUMN_REVIEW` |
+| Storage | `STORAGE_ANON_WRITE`, `STORAGE_AUTHENTICATED_WRITE`, `STORAGE_ANON_READ`, `STORAGE_AUTHENTICATED_READ` |
+
+### Funções que ignoram o RLS {#functions-that-bypass-rls}
+
+Uma função `SECURITY DEFINER` roda como o dono dela, então o RLS não vale lá dentro, e o Supabase deixa o
+`anon` chamar toda função de `public`, a menos que você revogue. A auditoria lê cada corpo como texto e aponta
+as que mexem em dados sem olhar quem chama (`auth.uid()`, `auth.jwt()` ou uma função sua que faça isso).
+Algumas são públicas de propósito, como um formulário de agendamento: veja como o app chama a função antes de
+revogar.
+
+`FUNCTION_NULL_BYPASS` é crítico. Esta checagem parece certa e deixa qualquer um entrar:
+
+```sql
+IF admin_key <> 'o-segredo' THEN RAISE EXCEPTION 'negado'; END IF;
+```
+
+Com `admin_key = null` a comparação dá null, não verdadeiro, então nada é recusado. `ALTER FUNCTION ... STRICT`
+fecha o furo. Melhor ainda: cheque `auth.uid()` e um papel em vez de uma chave compartilhada.
+
+### Colunas que o RLS não protege {#columns-rls-does-not-protect}
+
+"O usuário edita o próprio perfil" também deixa ele editar `role`, `is_admin`, `plan` ou `subscription_status`
+naquela linha, porque o RLS limita linhas, não colunas. A auditoria se guia pelo **nome** da coluna, então nomes
+incomuns escapam. Trave as colunas com [`trigger.lockColumns`](/pt/api/trigger#lockcolumns) ou com grants por coluna.
+
+### Policies do Storage {#storage-policies}
+
+As policies de `storage.objects` são sempre checadas. Uma policy que só compara `bucket_id` deixa qualquer
+usuário logado trocar ou apagar os arquivos de todos, mesmo com uma policy mais restrita ao lado: policies
+permissivas são somadas com OR.
 
 Os achados saem do pior para o menor (critical, high, medium, review, low, info) sob uma linha com a
 contagem por severidade. Um achado low ou info que se repete em quatro ou mais tabelas (tipicamente
 `FORCE_RLS_MISSING`, que é `info`: `anon` e `authenticated` não são donos da tabela, então não é
-exposição da API) aparece uma vez, com os nomes das tabelas; o `--json` mantém uma entrada por tabela.
+exposição da API) aparece uma vez, com os nomes das tabelas, e o mesmo vale para funções com o mesmo aviso; o `--json` mantém uma entrada por tabela.
 
 Alguns achados trazem `note` (JSON `note`, linha `note:` no texto) com um aviso a ler antes de aplicar o `fix` de uma linha. Antes de ativar o FORCE em `FORCE_RLS_MISSING`, verifique as funções SECURITY DEFINER, triggers e views do dono da tabela que leem a tabela: hoje elas ignoram o RLS e, com FORCE, podem retornar vazio ou falhar. Teste antes numa cópia ou staging (schemas gerados pelo AccessNexus já levam isso em conta). Em `GRANTS_WITHOUT_POLICIES`, revogue só se nada além do service role (backend) precisar dos grants; confira no código do app.
 
-Achados critical, high, medium e review são sempre listados um a um. Um `UNCLASSIFIED_POLICY` mostra a
+Os demais achados são listados um a um. Um `UNCLASSIFIED_POLICY` mostra a
 expressão SQL (espaços colapsados, cortada em cerca de 300 caracteres), os roles da policy e as
-funções custom que ela chama. Para essas funções a auditoria também lê o catálogo (`pg_proc`, no máximo 50
-funções, sem dados de linhas) e acrescenta uma linha como `app_can_read(): SECURITY DEFINER, uses auth.uid()`
+funções custom que ela chama. Para essas funções a auditoria também lê o catálogo (`pg_proc`, sem dados
+de linhas) e acrescenta uma linha como `app_can_read(): SECURITY DEFINER, uses auth.uid()`
 ou `get_x(): not found in the catalog (extension/built-in?)`, além de `functionInfo` (com os primeiros ~300
 caracteres do corpo) no `--json`. É só contexto: a policy continua `unclassified` e revisar o corpo segue
 manual. Esses detalhes ficam só na saída local; nunca vão para snapshots `--out` nem para a telemetria.
 
 Os schemas gerenciados pelo Supabase (`auth`, `storage`, `realtime`, `extensions`, `graphql`, `vault`, `cron`, ...)
-ficam de fora por padrão, para o relatório mostrar as suas tabelas; a saída e o JSON (`schemas.excluded`)
+ficam de fora por padrão, para o relatório mostrar as suas tabelas (as policies do Storage são a exceção); a saída e o JSON (`schemas.excluded`)
 nomeiam o que foi pulado. Use `--include-system-schemas` para auditá-los também.
 
 ## Três formas de olhar
@@ -144,8 +179,10 @@ para branches do mesmo repositório.
   tabela com cara de membership não conta (esta última é `tenant`).
 - **Não classificado nunca é seguro.** O que ela não reconhece (negações, funções incomuns, joins
   complexos) vira `unclassified` e um achado `review`. Ela falha fechada.
-- **Auditoria limpa não é prova.** Ela não testa privilégios por coluna além do catálogo, nem a
-  lógica de negócio de RPCs ou Edge Functions. Para garantias reais sobre suas regras, escreva
+- **Ela diz o que não checou.** Todo relatório termina com "Not checked by this audit", também no `--json` em
+  `coverage.notChecked`: views, se uma função que menciona `auth.uid()` checa de verdade, se um bucket é
+  público, Edge Functions e o código do app.
+- **Auditoria limpa não é prova.** O corpo das funções é lido como texto, não executado. Para garantias reais sobre suas regras, escreva
   [testes de RLS](/pt/guide/testing).
 - **O modo C só vê o que `anon` vê.** Ele não diz nada sobre usuários logados.
 - O endpoint da Management API usado pelo modo A está em beta.

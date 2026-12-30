@@ -335,7 +335,7 @@ describe('scalar-subquery ownership in the matrix', () => {
 describe('function context on UNCLASSIFIED_POLICY', () => {
   const t = table({ name: 'orders', policies: [policy({ name: 'by_fn', cmd: 'SELECT', using: '(app_can_read(id) AND missing_fn(id))' })] });
   const functions = [
-    { schema: 'public', name: 'app_can_read', args: 'p_id uuid', securityDefiner: true, usesAuthUid: true, definition: `BEGIN RETURN ${'x'.repeat(10)}; END` },
+    { schema: 'public', name: 'app_can_read', args: 'p_id uuid', securityDefiner: true, usesAuthUid: true, definition: `BEGIN RETURN ${'x'.repeat(10)}; END`, body: '' },
   ];
   it('attaches functionInfo, keeps the policy unclassified, never marks it safe', () => {
     const rep = buildReport({ tables: [t], functions });

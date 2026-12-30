@@ -43,6 +43,11 @@ function appliesToCommand(p: AuditPolicy, cmd: Command): boolean {
   return p.cmd === 'ALL' || p.cmd.toLowerCase() === cmd;
 }
 
+/** Does a policy apply to this role and command? */
+export function policyApplies(p: AuditPolicy, role: AuditRole, cmd: Command): boolean {
+  return appliesToRole(p, role) && appliesToCommand(p, cmd);
+}
+
 /**
  * The expressions that gate `cmd` for a policy. INSERT is gated by WITH CHECK; UPDATE by USING (old row)
  * and WITH CHECK (new row, USING when absent), so its reach is the narrowest of the two.
@@ -53,7 +58,8 @@ function gatingExpressions(p: AuditPolicy, cmd: Command): Array<string | null> {
   return [p.using];
 }
 
-function policyScope(p: AuditPolicy, cmd: Command, role: AuditRole): Scope {
+/** Scope one policy gives a role for one command, before other policies are combined. */
+export function policyScope(p: AuditPolicy, cmd: Command, role: AuditRole): Scope {
   const scopes = gatingExpressions(p, cmd).map((e) => scopeFor(classifyExpression(e).kind, role));
   return scopes.reduce((a, b) => narrowScope(a, b));
 }
@@ -86,7 +92,7 @@ function scopeFor(kind: ExprKind, role: AuditRole): Scope {
 export function commandScope(table: AuditTable, role: AuditRole, cmd: Command): Scope {
   if (!table.grants[role][cmd]) return 'none';
   if (!table.rlsEnabled) return 'all';
-  const applicable = table.policies.filter((p) => appliesToRole(p, role) && appliesToCommand(p, cmd));
+  const applicable = table.policies.filter((p) => policyApplies(p, role, cmd));
   const permissive = applicable.filter((p) => p.permissive);
   if (permissive.length === 0) return 'none'; // RLS on, no policy: deny-all
   let scope: Scope = 'none';

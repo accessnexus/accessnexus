@@ -3,14 +3,13 @@
  * module. Two transports share one SQL set and one row mapper:
  *   - mode B: `pg` with a connection string (read-only transaction);
  *   - mode A: Supabase Management API `database/query/read-only`.
- * Catalog queries only (pg_class, pg_namespace, pg_policies, privilege
- * functions, and pg_proc for the functions unclassified policies call): no
- * table row is ever read, and nothing is written.
+ * Catalog queries only (pg_class, pg_namespace, pg_policies, pg_attribute,
+ * pg_trigger, pg_proc and privilege functions): no table row is ever read,
+ * and nothing is written.
  */
 import { CliError } from '../output.js';
 import { dbConnectTimeoutMs } from '../db-timeout.js';
 import { warn } from '../output.js';
-import { unclassifiedFunctionNames } from './findings.js';
 import type { AuditFunction, AuditPolicy, AuditRole, AuditSnapshot, AuditTable, PolicyCmd, RoleGrants } from './types.js';
 
 const NON_SYSTEM_SCHEMAS = `n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema'`;
@@ -28,13 +27,16 @@ WHERE c.relkind IN ('r', 'p') AND ${NON_SYSTEM_SCHEMAS}
                   WHERE d.classid = 'pg_catalog.pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
 ORDER BY n.nspname, c.relname`;
 
-/** has_table_privilege covers own grants, PUBLIC and role inheritance; a missing role means no access. */
+/**
+ * The privilege functions cover own grants, PUBLIC and role inheritance; a missing role means no access.
+ * A grant on some columns only (GRANT UPDATE (name)) is access too: DELETE is the one without columns.
+ */
 function grantCols(role: AuditRole): string {
   return ['select', 'insert', 'update', 'delete']
     .map(
       (p) =>
         `(EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = '${role}') ` +
-        `AND pg_catalog.has_table_privilege('${role}', c.oid, '${p.toUpperCase()}')) AS ${role}_${p}`,
+        `AND pg_catalog.${p === 'delete' ? 'has_table_privilege' : 'has_any_column_privilege'}('${role}', c.oid, '${p.toUpperCase()}')) AS ${role}_${p}`,
     )
     .join(', ');
 }
@@ -52,34 +54,65 @@ FROM pg_catalog.pg_policies
 WHERE schemaname NOT LIKE 'pg\\_%' AND schemaname <> 'information_schema'
 ORDER BY schemaname, tablename, policyname`;
 
-/** At most this many function names are looked up, and at most this many rows kept. */
-export const FUNCTION_CAP = 50;
+/** At most this many functions are read; the report says so when the cap is hit. */
+export const FUNCTION_CAP = 3000;
 const FUNCTION_BODY_CHARS = 300;
-const SAFE_NAME = /^[a-z_][a-z0-9_]*$/i;
+
+const NOT_EXTENSION_FUNCTION = `NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d
+                  WHERE d.classid = 'pg_catalog.pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')`;
 
 /**
- * Functions the unclassified policies call, by name (public + user schemas, extension-owned excluded).
- * Catalog only (pg_proc): names, flags and the first 300 characters of the body; no row data.
- * Returns null when there is nothing to look up. Names are validated identifiers and quoted as literals.
+ * Functions an API call can reach or a policy can use: name, flags, who may execute them and the body
+ * (analysed locally, never reported). Trigger functions are left out: Postgres refuses a direct call.
  */
-export function functionsSql(names: string[]): string | null {
-  const safe = [...new Set(names.map((n) => n.replace(/"/g, '').split('.').pop()!.toLowerCase()).filter((n) => SAFE_NAME.test(n)))].slice(0, FUNCTION_CAP);
-  if (safe.length === 0) return null;
-  const list = safe.map((n) => `'${n}'`).join(', ');
-  return `
+export const FUNCTIONS_SQL = `
 SELECT n.nspname AS schema_name, p.proname AS function_name,
        pg_catalog.pg_get_function_identity_arguments(p.oid) AS args,
-       p.prosecdef AS security_definer,
-       (p.prosrc ~* 'auth\\.(uid|jwt)\\s*\\(' OR p.prosrc ~* 'current_setting\\s*\\(\\s*''request\\.jwt') AS uses_auth,
-       pg_catalog.left(p.prosrc, ${FUNCTION_BODY_CHARS}) AS body
+       pg_catalog.pg_get_function_result(p.oid) AS returns,
+       p.prosecdef AS security_definer, p.proisstrict AS strict,
+       ${executeCol('anon')},
+       ${executeCol('authenticated')},
+       p.prosrc AS body
 FROM pg_catalog.pg_proc p
 JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
-WHERE p.prokind = 'f' AND p.proname IN (${list}) AND ${NON_SYSTEM_SCHEMAS}
-  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d
-                  WHERE d.classid = 'pg_catalog.pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
-ORDER BY n.nspname, p.proname, p.oid
+WHERE p.prokind IN ('f', 'p') AND ${NON_SYSTEM_SCHEMAS}
+  AND p.prorettype NOT IN ('pg_catalog.trigger'::regtype, 'pg_catalog.event_trigger'::regtype)
+  AND ${NOT_EXTENSION_FUNCTION}
+ORDER BY (n.nspname = 'public') DESC, n.nspname, p.proname, p.oid
 LIMIT ${FUNCTION_CAP}`;
+
+/** EXECUTE (own, PUBLIC or inherited) is only reachable with USAGE on the schema. */
+function executeCol(role: AuditRole): string {
+  return `EXISTS (SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname = '${role}'
+         AND pg_catalog.has_function_privilege(r.oid, p.oid, 'EXECUTE')
+         AND pg_catalog.has_schema_privilege(r.oid, n.oid, 'USAGE')) AS ${role}_execute`;
 }
+
+/** Column names with the INSERT / UPDATE privilege `authenticated` has on each (table or column grants). */
+export const COLUMNS_SQL = `
+SELECT n.nspname AS schema_name, c.relname AS table_name, a.attname AS column_name,
+       EXISTS (SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname = 'authenticated'
+         AND pg_catalog.has_column_privilege(r.oid, c.oid, a.attnum, 'INSERT')) AS can_insert,
+       EXISTS (SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname = 'authenticated'
+         AND pg_catalog.has_column_privilege(r.oid, c.oid, a.attnum, 'UPDATE')) AS can_update
+FROM pg_catalog.pg_attribute a
+JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' AND ${NON_SYSTEM_SCHEMAS}
+ORDER BY n.nspname, c.relname, a.attnum`;
+
+/** Enabled BEFORE ... FOR EACH ROW triggers on INSERT / UPDATE: they may lock a column. */
+export const TRIGGERS_SQL = `
+SELECT n.nspname AS schema_name, c.relname AS table_name,
+       (t.tgtype & 4) <> 0 AS on_insert, (t.tgtype & 16) <> 0 AS on_update,
+       pg_catalog.pg_get_triggerdef(t.oid) AS definition, p.prosrc AS body
+FROM pg_catalog.pg_trigger t
+JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
+WHERE NOT t.tgisinternal AND t.tgenabled IN ('O', 'A') AND (t.tgtype & 1) <> 0 AND (t.tgtype & 2) <> 0
+  AND (t.tgtype & 20) <> 0 AND ${NON_SYSTEM_SCHEMAS}
+ORDER BY n.nspname, c.relname, t.tgname`;
 
 type Row = Record<string, unknown>;
 
@@ -107,29 +140,39 @@ function grants(row: Row, role: AuditRole): RoleGrants {
 
 const CMDS: readonly string[] = ['ALL', 'SELECT', 'INSERT', 'UPDATE', 'DELETE'];
 
+const USES_AUTH = /auth\.(uid|jwt)\s*\(|current_setting\s*\(\s*'request\.jwt/i;
+
 function rowsToFunctions(rows: Row[]): AuditFunction[] {
-  return rows.map((r) => ({
-    schema: String(r.schema_name),
-    name: String(r.function_name),
-    args: typeof r.args === 'string' ? r.args : '',
-    securityDefiner: bool(r.security_definer),
-    usesAuthUid: bool(r.uses_auth),
-    definition: String(r.body ?? '').replace(/\s+/g, ' ').trim().slice(0, FUNCTION_BODY_CHARS),
-  }));
+  return rows.map((r) => {
+    const body = String(r.body ?? '');
+    return {
+      schema: String(r.schema_name),
+      name: String(r.function_name),
+      args: typeof r.args === 'string' ? r.args : '',
+      securityDefiner: bool(r.security_definer),
+      usesAuthUid: USES_AUTH.test(body),
+      // Shown in --json for policy context: a long literal may be a key.
+      definition: body.replace(/'[^'\s]{16,}'/g, "'<redacted>'").replace(/\s+/g, ' ').trim().slice(0, FUNCTION_BODY_CHARS),
+      body,
+      strict: bool(r.strict),
+      executableBy: { anon: bool(r.anon_execute), authenticated: bool(r.authenticated_execute) },
+      ...(typeof r.returns === 'string' ? { returns: r.returns } : {}),
+    };
+  });
 }
 
-/** Warn when the function lookup hit its cap, so a missing entry is never mistaken for "not found". */
-function noteFunctionCap(requested: number, got: number): void {
-  if (requested > FUNCTION_CAP || got >= FUNCTION_CAP) {
-    warn(`Function context is capped at ${FUNCTION_CAP}: some functions called by unclassified policies may be missing from the catalog notes.`);
-  }
+/** The catalog queries after tables and policies, in order. */
+export interface DetailRows {
+  functions: Row[];
+  columns: Row[];
+  triggers: Row[];
 }
 
 /**
- * Shared by both transports: rows from TABLES_SQL / POLICIES_SQL (and optionally FUNCTIONS) to an AuditSnapshot.
- * `functionRows` undefined means the function catalog was not queried.
+ * Shared by both transports: catalog rows to an AuditSnapshot. Without `details`, functions, columns and
+ * triggers were not queried, and the report says so.
  */
-export function rowsToSnapshot(tableRows: Row[], policyRows: Row[], functionRows?: Row[]): AuditSnapshot {
+export function rowsToSnapshot(tableRows: Row[], policyRows: Row[], details?: DetailRows): AuditSnapshot {
   const tables = new Map<string, AuditTable>();
   for (const r of tableRows) {
     const schema = String(r.schema_name);
@@ -161,16 +204,38 @@ export function rowsToSnapshot(tableRows: Row[], policyRows: Row[], functionRows
     };
     t.policies.push(policy);
   }
-  const snapshot: AuditSnapshot = { tables: [...tables.values()] };
-  if (functionRows !== undefined) snapshot.functions = rowsToFunctions(functionRows);
-  return snapshot;
+  if (details === undefined) return { tables: [...tables.values()] };
+  for (const t of tables.values()) {
+    t.columns = [];
+    t.triggers = [];
+  }
+  for (const r of details.columns) {
+    tables.get(`${String(r.schema_name)}.${String(r.table_name)}`)?.columns!
+      .push({ name: String(r.column_name), writable: { insert: bool(r.can_insert), update: bool(r.can_update) } });
+  }
+  for (const r of details.triggers) {
+    const when = /\bWHEN \(([\s\S]*)\) EXECUTE (?:FUNCTION|PROCEDURE)\b/.exec(String(r.definition ?? ''))?.[1];
+    tables.get(`${String(r.schema_name)}.${String(r.table_name)}`)?.triggers!.push({
+      events: [...(bool(r.on_insert) ? ['insert' as const] : []), ...(bool(r.on_update) ? ['update' as const] : [])],
+      body: String(r.body ?? ''),
+      ...(when ? { when } : {}),
+    });
+  }
+  return {
+    tables: [...tables.values()],
+    functions: rowsToFunctions(details.functions),
+    ...(details.functions.length >= FUNCTION_CAP ? { functionsTruncated: true } : {}),
+  };
 }
 
-/** Second phase shared by both transports: which functions to look up, given the already-fetched snapshot. */
-function functionsQuery(base: AuditSnapshot): { sql: string; requested: number } | null {
-  const names = unclassifiedFunctionNames(base.tables);
-  const sql = functionsSql(names);
-  return sql === null ? null : { sql, requested: names.length };
+/** Run the shared query set over either transport, one query at a time. */
+async function collect(query: (sql: string) => Promise<Row[]>): Promise<AuditSnapshot> {
+  const tables = await query(TABLES_SQL);
+  const policies = await query(POLICIES_SQL);
+  const functions = await query(FUNCTIONS_SQL);
+  const columns = await query(COLUMNS_SQL);
+  const triggers = await query(TRIGGERS_SQL);
+  return rowsToSnapshot(tables, policies, { functions, columns, triggers });
 }
 
 // ---------------------------------------------------------------- mode B (pg)
@@ -238,14 +303,7 @@ async function fetchViaDb(opts: DbSourceOptions): Promise<AuditSnapshot> {
     }
     try {
       await client.query('BEGIN READ ONLY');
-      const tables = await client.query(TABLES_SQL);
-      const policies = await client.query(POLICIES_SQL);
-      const base = rowsToSnapshot(tables.rows, policies.rows);
-      const fq = functionsQuery(base);
-      if (fq === null) return base;
-      const fns = await client.query(fq.sql);
-      noteFunctionCap(fq.requested, fns.rows.length);
-      return rowsToSnapshot(tables.rows, policies.rows, fns.rows);
+      return await collect(async (sql) => (await client.query(sql)).rows);
     } catch (error: any) {
       if (error instanceof CliError) throw error;
       throw new CliError('AUDIT_QUERY_FAILED', `Catalog query failed: ${error?.message ?? error}`, {
@@ -350,15 +408,8 @@ async function fetchViaApi(o: ApiSourceOptions): Promise<AuditSnapshot> {
     });
   }
   warn('The access token is sent only to api.supabase.com (read-only query endpoint); it is never stored or sent anywhere else.');
-  // Sequential on purpose: two requests, well under the rate limit.
-  const tables = await apiQuery(o, token, TABLES_SQL);
-  const policies = await apiQuery(o, token, POLICIES_SQL);
-  const base = rowsToSnapshot(tables, policies);
-  const fq = functionsQuery(base);
-  if (fq === null) return base;
-  const fns = await apiQuery(o, token, fq.sql);
-  noteFunctionCap(fq.requested, fns.length);
-  return rowsToSnapshot(tables, policies, fns);
+  // Sequential on purpose: five requests, well under the rate limit.
+  return collect((sql) => apiQuery(o, token, sql));
 }
 
 /** Collect an AuditSnapshot from a live database. Catalog-only, read-only. */

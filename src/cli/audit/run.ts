@@ -137,7 +137,7 @@ export async function runAudit(flags: AuditFlags, deps: RunAuditDeps = {}): Prom
   const critical = report.summary.bySeverity.critical;
   if (critical > 0) {
     throw new CliError('AUDIT_CRITICAL_FINDINGS', `${critical} critical exposure(s) found`, {
-      hint: 'Follow the remediation steps: `accessnexus init --db-url`, fix the policies, `accessnexus generate`, `accessnexus push`, then re-run the audit.',
+      hint: 'Apply the fix printed with each critical finding, then re-run the audit. For tables and policies: `accessnexus init --db-url`, edit, `accessnexus generate`, `accessnexus push`.',
       data: result,
     });
   }

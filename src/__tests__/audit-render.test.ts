@@ -61,7 +61,8 @@ describe('system schema exclusion', () => {
   it('excludes Supabase-managed schemas by default and reports them', () => {
     const r = buildReport(snap);
     expect(r.matrix.map((m) => m.table)).toEqual(['billing.plans', 'public.tasks']);
-    expect(r.findings.every((f) => !f.table.startsWith('auth.') && !f.table.startsWith('storage.'))).toBe(true);
+    // Storage policies are the app's own rules: storage.objects is the one system table still checked.
+    expect(r.findings.filter((f) => /^(auth|storage)\./.test(f.table)).map((f) => `${f.id} ${f.table}`)).toEqual(['RLS_DISABLED storage.objects']);
     expect(r.schemas).toEqual({ includeSystemSchemas: false, excluded: ['auth', 'storage'] });
     expect(renderText(r)).toContain('Excluded system schemas: auth, storage');
   });

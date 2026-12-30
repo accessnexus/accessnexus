@@ -192,7 +192,7 @@ export const COMMANDS: Readonly<Record<CommandName, { summary: string; flags: Fl
     examples: ['npx accessnexus migration discard --json', 'npx accessnexus migration amend --target staging --json', 'npx accessnexus migration data backfill_task_org --json'],
   },
   audit: {
-    summary: 'Read-only access audit of a live Supabase database: who can read/write each table, and the holes (no schema file needed)',
+    summary: 'Read-only access audit of a live Supabase database: who can read/write each table, functions that bypass RLS, writable role/plan columns and Storage policies (no schema file needed)',
     flags: {
       'db-url': { kind: 'string', value: '<url>', description: 'Mode B: Postgres URL (fallback: ACCESSNEXUS_DB_URL, SUPABASE_DB_URL, DATABASE_URL); use a read-only role' },
       url: { kind: 'string', value: '<url>', description: 'Alias of --db-url' },

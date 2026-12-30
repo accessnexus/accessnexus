@@ -156,7 +156,15 @@ Colors are disabled when stdout is not a TTY or `NO_COLOR` is set.
   `status = 'published'`); for anon it is `ANON_READ_FILTERED` (medium), never safe; widening order
   none < own < tenant < filtered < all. `FORCE_RLS_MISSING` is `info` (not an API exposure; its `note` says to check SECURITY DEFINER functions/triggers/views owned by the table owner before enabling FORCE, and to test on staging first). `GRANTS_WITHOUT_POLICIES` notes: revoke only if nothing but the service role needs the grants. Text output
   groups a low/info finding on >= 4 tables into one entry (JSON keeps one per table) and orders
-  critical, high, medium, review, low, info; `UNCLASSIFIED_POLICY` carries `expression`, `roles`, `functions` and
+  critical, high, medium, review, low, info (functions with the same warning are grouped too).
+  Beyond RLS it checks: (1) `SECURITY DEFINER` functions the API can call: `FUNCTION_NULL_BYPASS`
+  (critical for anon: `IF key <> '...' THEN RAISE` passes with null; fix `ALTER FUNCTION ... STRICT`),
+  `FUNCTION_HARDCODED_KEY`, `ANON_FUNCTION_WRITE|READ`, `AUTHENTICATED_FUNCTION_WRITE|READ` (touches data,
+  never mentions auth.uid()/auth.jwt(); may be public on purpose: read how the app calls it and ask the
+  user before a REVOKE); (2) `SENSITIVE_COLUMN_WRITABLE|REVIEW`: users can set role/plan/status columns on
+  rows they may write (fix `trigger.lockColumns`); (3) `STORAGE_ANON_WRITE|READ`,
+  `STORAGE_AUTHENTICATED_WRITE|READ`: a policy that only compares `bucket_id`. `coverage.notChecked` lists
+  what was not looked at: never call a project safe without telling the user about it. `UNCLASSIFIED_POLICY` carries `expression`, `roles`, `functions` and
   `functionInfo` (catalog context for those functions: `securityDefiner`, `usesAuthUid`, body start; the
   policy stays unclassified, reviewing the body is manual; local output only, never in `--out` snapshots or
   telemetry). `col = (SELECT x FROM users WHERE users.auth_id = auth.uid())` is `own` (a membership-looking

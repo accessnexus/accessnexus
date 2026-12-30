@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fetchSnapshot, functionsSql, FUNCTION_CAP, rowsToSnapshot, TABLES_SQL, POLICIES_SQL } from '../cli/audit/source.js';
+import { COLUMNS_SQL, fetchSnapshot, FUNCTIONS_SQL, rowsToSnapshot, TABLES_SQL, TRIGGERS_SQL, POLICIES_SQL } from '../cli/audit/source.js';
 import { CliError } from '../cli/output.js';
 
 const tableRow = {
@@ -14,7 +14,8 @@ const policyRow = {
 
 const fnPolicyRow = { ...policyRow, policy_name: 'by_fn', qual: '(app_can_read(id) AND missing_fn(id))' };
 const fnRow = {
-  schema_name: 'public', function_name: 'app_can_read', args: 'p_id uuid', security_definer: true, uses_auth: 't',
+  schema_name: 'public', function_name: 'app_can_read', args: 'p_id uuid', security_definer: true, strict: 'f',
+  anon_execute: false, authenticated_execute: 't', returns: 'boolean',
   body: ' BEGIN\n  RETURN EXISTS (SELECT 1 FROM orders WHERE customer_id = auth.uid()); END ',
 };
 
@@ -55,63 +56,47 @@ describe('rowsToSnapshot', () => {
 });
 
 describe('SQL is catalog-only', () => {
-  it.each([TABLES_SQL, POLICIES_SQL, functionsSql(['app_can_read'])!])('has no write or data reads', (sql) => {
+  it.each([TABLES_SQL, POLICIES_SQL, FUNCTIONS_SQL, COLUMNS_SQL, TRIGGERS_SQL])('has no write or data reads', (sql) => {
     expect(sql).toMatch(/^\s*SELECT/);
     expect(sql).not.toMatch(/\b(INSERT INTO|UPDATE |DELETE FROM|DROP |ALTER |CREATE )/);
+    // Every relation it reads is a system catalog.
+    const relations = [...sql.matchAll(/\b(?:FROM|JOIN)\s+([a-z_.]+)/g)].map((m) => m[1]);
+    expect(relations.filter((r) => !r.startsWith('pg_catalog.'))).toEqual([]);
   });
 });
 
-describe('function context (second query, same read-only transport)', () => {
-  it('rowsToSnapshot maps function rows; omitted rows leave functions undefined', () => {
-    expect(rowsToSnapshot([tableRow], [policyRow]).functions).toBeUndefined();
-    const s = rowsToSnapshot([tableRow], [fnPolicyRow], [fnRow]);
-    expect(s.functions).toEqual([
-      { schema: 'public', name: 'app_can_read', args: 'p_id uuid', securityDefiner: true, usesAuthUid: true, definition: 'BEGIN RETURN EXISTS (SELECT 1 FROM orders WHERE customer_id = auth.uid()); END' },
-    ]);
+describe('functions, columns and triggers', () => {
+  const columnRow = { schema_name: 'public', table_name: 'notes', column_name: 'role', can_insert: false, can_update: 't' };
+  const triggerRow = {
+    schema_name: 'public', table_name: 'notes', on_insert: false, on_update: true, body: 'BEGIN RAISE EXCEPTION 1; END',
+    definition: 'CREATE TRIGGER t BEFORE UPDATE ON public.notes FOR EACH ROW WHEN ((new.role IS DISTINCT FROM old.role)) EXECUTE FUNCTION lock_role()',
+  };
+
+  it('maps them; without details they stay undefined (not checked)', () => {
+    const bare = rowsToSnapshot([tableRow], [policyRow]);
+    expect(bare.functions).toBeUndefined();
+    expect(bare.tables[0].columns).toBeUndefined();
+    const s = rowsToSnapshot([tableRow], [fnPolicyRow], { functions: [fnRow], columns: [columnRow], triggers: [triggerRow] });
+    expect(s.functions![0]).toMatchObject({
+      schema: 'public', name: 'app_can_read', args: 'p_id uuid', securityDefiner: true, usesAuthUid: true, strict: false,
+      executableBy: { anon: false, authenticated: true }, returns: 'boolean',
+      definition: 'BEGIN RETURN EXISTS (SELECT 1 FROM orders WHERE customer_id = auth.uid()); END',
+    });
+    const keyed = rowsToSnapshot([tableRow], [], { functions: [{ ...fnRow, body: "IF k <> 'abcdef0123456789abcdef' THEN" }], columns: [], triggers: [] });
+    expect(keyed.functions![0].definition).toBe("IF k <> '<redacted>' THEN");
+    expect(s.tables[0].columns).toEqual([{ name: 'role', writable: { insert: false, update: true } }]);
+    expect(s.tables[0].triggers).toEqual([{ events: ['update'], body: triggerRow.body, when: '(new.role IS DISTINCT FROM old.role)' }]);
   });
-  it('functionsSql validates names, dedupes, caps and returns null when empty', () => {
-    expect(functionsSql([])).toBeNull();
-    expect(functionsSql(["x'; DROP TABLE t; --"])).toBeNull();
-    const sql = functionsSql(['public.App_Can_Read', 'app_can_read', '"other_fn"'])!;
-    expect(sql).toContain("IN ('app_can_read', 'other_fn')");
-    expect(sql).toContain('pg_catalog.pg_proc');
-    expect(sql).toContain(`LIMIT ${FUNCTION_CAP}`);
-    const many = functionsSql(Array.from({ length: 80 }, (_, i) => `fn_${i}`))!;
-    expect(many.match(/'fn_\d+'/g)).toHaveLength(FUNCTION_CAP);
-  });
-  it('mode B queries functions only for unclassified policies, inside the read-only transaction', async () => {
+
+  it('mode B runs all five queries inside the read-only transaction', async () => {
     const queries: string[] = [];
     const c = {
       connect: async () => {}, end: async () => {},
-      query: async (sql: string) => {
-        queries.push(sql);
-        if (sql === TABLES_SQL) return { rows: [tableRow] };
-        if (sql === POLICIES_SQL) return { rows: [fnPolicyRow] };
-        if (sql.includes('pg_catalog.pg_proc')) return { rows: [fnRow] };
-        return { rows: [] };
-      },
+      query: async (sql: string) => { queries.push(sql); return { rows: sql === TABLES_SQL ? [tableRow] : sql === FUNCTIONS_SQL ? [fnRow] : [] }; },
     };
     const s = await fetchSnapshot({ mode: 'db', dbUrl: 'postgres://u:p@h/db', createClient: () => c });
     expect(s.functions).toHaveLength(1);
-    expect(queries[0]).toBe('BEGIN READ ONLY');
-    expect(queries[3]).toContain("IN ('app_can_read', 'missing_fn')");
-    expect(queries.at(-1)).toBe('ROLLBACK');
-    // classified policies need no function lookup: one query set stays at 2 + 0
-    const c2 = { ...c, query: async (sql: string) => { queries.push(sql); return { rows: sql === TABLES_SQL ? [tableRow] : sql === POLICIES_SQL ? [policyRow] : [] }; } };
-    queries.length = 0;
-    const s2 = await fetchSnapshot({ mode: 'db', dbUrl: 'postgres://u:p@h/db', createClient: () => c2 });
-    expect(s2.functions).toBeUndefined();
-    expect(queries.some((q) => q.includes('pg_proc'))).toBe(false);
-  });
-  it('mode A posts the function query to the same read-only endpoint', async () => {
-    const calls: any[] = [];
-    const f = apiFetch([{ status: 201, body: [tableRow] }, { status: 201, body: [fnPolicyRow] }, { status: 201, body: [fnRow] }], calls);
-    const s = await fetchSnapshot({ mode: 'api', projectRef: 'abcdefghijklmnopqrst', accessToken: 'tok', fetch: f });
-    expect(calls).toHaveLength(3);
-    expect(calls[2].url).toBe(calls[0].url);
-    expect(calls[2].url).toMatch(/query\/read-only$/);
-    expect(JSON.parse(calls[2].init.body).query).toContain('pg_catalog.pg_proc');
-    expect(s.functions?.[0]).toMatchObject({ name: 'app_can_read', securityDefiner: true, usesAuthUid: true });
+    expect(queries).toEqual(['BEGIN READ ONLY', TABLES_SQL, POLICIES_SQL, FUNCTIONS_SQL, COLUMNS_SQL, TRIGGERS_SQL, 'ROLLBACK']);
   });
 });
 
@@ -156,12 +141,13 @@ describe('mode B (pg)', () => {
 
 describe('mode A (Management API)', () => {
   const base = { mode: 'api' as const, projectRef: 'abcdefghijklmnopqrst', accessToken: 'tok' };
-  it('posts both queries to the read-only endpoint with a Bearer token', async () => {
+  it('posts every query to the read-only endpoint with a Bearer token', async () => {
     const calls: any[] = [];
-    const f = apiFetch([{ status: 201, body: [tableRow] }, { status: 201, body: [policyRow] }], calls);
+    const f = apiFetch([{ status: 201, body: [tableRow] }, { status: 201, body: [policyRow] }, { status: 201, body: [] }], calls);
     const s = await fetchSnapshot({ ...base, fetch: f });
     expect(s.tables[0].policies).toHaveLength(1);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(5);
+    expect(new Set(calls.map((c) => c.url)).size).toBe(1);
     expect(calls[0].url).toBe('https://api.supabase.com/v1/projects/abcdefghijklmnopqrst/database/query/read-only');
     expect(calls[0].init.method).toBe('POST');
     expect(calls[0].init.headers.Authorization).toBe('Bearer tok');

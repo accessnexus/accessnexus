@@ -57,7 +57,9 @@ export interface AuditResult {
     authenticated: { read: 'none' | 'own' | 'tenant' | 'filtered' | 'all' | 'unclassified'; write: 'none' | 'own' | 'tenant' | 'filtered' | 'all' | 'unclassified' };
     notes: string[];
   }>;
-  findings: Array<{ id: string; severity: string; table: string; message: string; remediation: string; note?: string /* caution before applying remediation: FORCE_RLS_MISSING, GRANTS_WITHOUT_POLICIES */; expression?: string /* UNCLASSIFIED_POLICY: SQL, whitespace collapsed, ~300 chars max */; roles?: string[]; functions?: string[] /* custom functions called */; functionInfo?: Array<{ name: string; found: boolean /* false: not in public/user schemas (extension/built-in?) */; securityDefiner: boolean | null; usesAuthUid: boolean | null; definition: string | null /* body start, ~300 chars */ }> /* UNCLASSIFIED_POLICY: read-only pg_proc context, max 50 functions */ }>;
+  // table: 'public.t', a function 'public.f(p_id uuid)' or 'storage.objects (bucket b)'. columns: SENSITIVE_COLUMN_* only
+  findings: Array<{ id: string; severity: string; table: string; columns?: string[]; message: string; remediation: string; note?: string /* caution before applying remediation: FORCE_RLS_MISSING, GRANTS_WITHOUT_POLICIES */; expression?: string /* UNCLASSIFIED_POLICY: SQL, whitespace collapsed, ~300 chars max */; roles?: string[]; functions?: string[] /* custom functions called */; functionInfo?: Array<{ name: string; found: boolean /* false: not in public/user schemas (extension/built-in?) */; securityDefiner: boolean | null; usesAuthUid: boolean | null; definition: string | null /* body start, ~300 chars */ }> /* UNCLASSIFIED_POLICY: read-only pg_proc context */ }>;
+  coverage: { checked: string[]; notChecked: string[] }; // never report a project as safe without reading notChecked
   remediation: { steps: Array<{ step: number; command: string; description: string }>; notes: string[] };
 }
 

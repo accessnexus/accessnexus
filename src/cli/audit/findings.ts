@@ -1,4 +1,6 @@
 import { classifyExpression } from './classify.js';
+import { columnFindings } from './columns.js';
+import { functionFindings } from './functions.js';
 import { buildMatrixRow, qualifiedName } from './matrix.js';
 import { AUDIT_ROLES, type AuditFunction, type AuditSnapshot, type AuditTable, type Finding, type FunctionInfo, type Severity } from './types.js';
 
@@ -35,20 +37,6 @@ export function calledFunctions(expr: string): string[] {
 
 /** Longest function body kept in `functionInfo`. */
 export const FUNCTION_DEFINITION_MAX = 300;
-
-/** Custom function names (as written) called by the unclassified policy expressions of a snapshot, in order. */
-export function unclassifiedFunctionNames(tables: AuditTable[]): string[] {
-  const out: string[] = [];
-  for (const t of tables) {
-    for (const p of t.policies) {
-      for (const expr of [p.using, p.withCheck]) {
-        if (expr === null || classifyExpression(expr).kind !== 'unclassified') continue;
-        for (const f of calledFunctions(expr)) if (!out.includes(f)) out.push(f);
-      }
-    }
-  }
-  return out;
-}
 
 /** One-line text for a function, e.g. "get_x(): SECURITY DEFINER, uses auth.uid()". */
 export function describeFunction(i: FunctionInfo): string {
@@ -170,8 +158,15 @@ function tableFindings(t: AuditTable, catalog: AuditFunction[] | undefined): Fin
 }
 
 export function findHoles(snapshot: AuditSnapshot): Finding[] {
-  const all = snapshot.tables.flatMap((t) => tableFindings(t, snapshot.functions));
-  return all.sort(
+  return sortFindings([
+    ...snapshot.tables.flatMap((t) => [...tableFindings(t, snapshot.functions), ...columnFindings(t)]),
+    ...functionFindings(snapshot.functions ?? []),
+  ]);
+}
+
+/** Worst first, then by object and id: a stable order. */
+export function sortFindings(all: Finding[]): Finding[] {
+  return [...all].sort(
     (a, b) =>
       SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) ||
       a.table.localeCompare(b.table) ||
