@@ -75,6 +75,9 @@ Rules:
   in custom SQL always write \`(SELECT auth.uid())\`, never a bare \`auth.uid()\`.
 - Exit codes: 0 ok, 1 fixable error (read \`error.code\`, \`error.message\`, \`error.hint\` in the
   JSON), 2 AccessNexus bug (stop and report it).
+- When a result has \`updateAvailable\`, tell the user once (say so clearly when \`security\` is true)
+  and finish the task. Update only with their OK: run its \`command\`, read the \`changelog\`, then
+  \`validate\`, \`diff\` and \`generate\`, and show them what changed. Never \`push\` as part of an update.
 ${AGENTS_BLOCK_END}`;
 }
 

@@ -16,5 +16,7 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // No test talks to the npm registry by accident.
+    env: { ACCESSNEXUS_NO_UPDATE_CHECK: '1' },
   },
 });

@@ -368,6 +368,24 @@ Um evento contém um id de instalação aleatório, a versão da CLI, o comando 
 
 Erros: `TELEMETRY_STATE_WRITE_FAILED`, `MISSING_ARGUMENT`, `UNKNOWN_COMMAND`.
 
+## Aviso de atualização {#update-notice}
+
+Todo comando avisa quando existe uma versão mais nova. Ele nunca instala nada e nunca muda o exit code.
+
+- **No terminal:** um aviso curto depois do comando, uma vez por dia por versão. Correção de segurança aparece sempre.
+- **Para agentes de código:** os resultados `--json` trazem `updateAvailable`, com a versão, se ela corrige um problema de segurança e o comando para o gerenciador de pacotes do projeto. Sem `--json`, o aviso vai para o stderr. As instruções que o `init` escreve mandam o agente pedir o seu ok antes de atualizar.
+
+```json
+"updateAvailable": {
+  "current": "1.2.0", "latest": "1.3.0", "security": false,
+  "command": "pnpm add -D accessnexus@latest",
+  "changelog": "https://accessnexus.github.io/accessnexus/changelog",
+  "message": "..."
+}
+```
+
+A checagem pergunta a última versão ao registro do npm (ou ao `npm_config_registry`) no máximo uma vez por dia e não envia nada sobre você ou o projeto. A resposta fica em cache ao lado do estado da telemetria. Use `ACCESSNEXUS_NO_UPDATE_CHECK=1` para desligar; `NO_UPDATE_NOTIFIER=1`, `DO_NOT_TRACK=1` e `CI` também desligam.
+
 ## help e version {#help-and-version}
 
 | Invocação | Saída |

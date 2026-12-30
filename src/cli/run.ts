@@ -31,6 +31,7 @@ import {
 import { runInit } from './init/index.js';
 import { runAudit, runAuditDiff } from './audit/run.js';
 import { runTelemetry } from './telemetry-command.js';
+import { startUpdateCheck, type UpdateCheck, type UpdateNotice } from './update-check.js';
 import { renderAccessReport } from './simulate.js';
 import { checkAccessTests, runAccessTests, type AccessTestsDef } from '../simulate/index.js';
 import { findDestructiveStatements, findNotNullColumnAdds, type DestructiveStatement } from './destructive.js';
@@ -241,6 +242,16 @@ export async function runCli(argv: readonly string[]): Promise<number> {
 
   const first = argv[0];
   let command: string = first ?? 'help';
+  let update: UpdateCheck | undefined;
+  /** `--json`: a field on every run. Text: on stderr, daily for a person at a terminal, every run otherwise (agents). */
+  const updateField = async () => {
+    const notice = await update?.finish({ oncePerDay: false });
+    return notice ? { updateAvailable: notice } : {};
+  };
+  const printUpdate = async () => {
+    const notice = await update?.finish({ oncePerDay: process.stderr.isTTY === true });
+    if (notice) printUpdateNotice(notice);
+  };
 
   try {
     if (first === undefined || first === 'help' || first === '--help' || first === '-h' || first === '--json' || first === '--verbose') {
@@ -252,8 +263,12 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       return EXIT.OK;
     }
     if (first === 'version' || first === '--version' || first === '-v') {
-      if (wantsJson) emitJson({ ok: true, command: 'version', version: packageVersion() });
-      else console.log(packageVersion());
+      update = startUpdateCheck(packageVersion());
+      if (wantsJson) emitJson({ ok: true, command: 'version', version: packageVersion(), ...(await updateField()) });
+      else {
+        console.log(packageVersion());
+        await printUpdate();
+      }
       return EXIT.OK;
     }
     if (!(COMMAND_NAMES as string[]).includes(first)) {
@@ -325,18 +340,30 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     }
 
     loadEnvFiles();
+    update = startUpdateCheck(packageVersion());
     const result = await dispatch(name, flags);
-    if (isJsonMode()) emitJson({ ok: true, command: name, version: packageVersion(), ...result });
+    if (isJsonMode()) emitJson({ ok: true, command: name, version: packageVersion(), ...result, ...(await updateField()) });
+    else await printUpdate();
     return EXIT.OK;
   } catch (err) {
     const error = toCliError(err);
     if (isJsonMode()) {
-      emitJson({ ok: false, command, version: packageVersion(), ...(error.data ?? {}), error: errorToJson(error) });
+      emitJson({ ok: false, command, version: packageVersion(), ...(error.data ?? {}), error: errorToJson(error), ...(await updateField()) });
     } else {
       printError(error);
+      await printUpdate();
     }
     return error.exitCode;
   }
+}
+
+function printUpdateNotice(notice: UpdateNotice): void {
+  const title = `${notice.security ? 'Security update' : 'Update available'}: accessnexus ${notice.current} → ${notice.latest}`;
+  console.error(`\n  ${notice.security ? paint.red(title) : paint.yellow(title)}`);
+  console.error(`  ${notice.command}`);
+  console.error(`  ${paint.gray(`What changed: ${notice.changelog}`)}`);
+  if (process.stderr.isTTY !== true) console.error('  Coding agents: tell the user, and update only with their OK.');
+  console.error('');
 }
 
 async function dispatch(name: CommandName, flags: ParsedFlags): Promise<CommandResult> {

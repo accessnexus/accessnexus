@@ -165,4 +165,6 @@ npm run test:integration    # all of them on disposable Postgres 15 and 17 + Pos
 3. `npm run typecheck` clean; `npm run build` and `npm pack --dry-run` succeed.
 4. Docs still true: `README.md`, `llms.txt`, `llms/`, `docs/` (English and Portuguese pages together),
    `CHANGELOG.md`; `npm run docs:snippets` and `npm run docs:build` pass.
-5. Commit message follows Conventional Commits with **no AI co-author / attribution**.
+5. A release that fixes a security problem raises `accessnexus.securityFloor` in `package.json` to its own
+   version: older installs then show the update as a security fix.
+6. Commit message follows Conventional Commits with **no AI co-author / attribution**.

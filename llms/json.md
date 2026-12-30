@@ -4,9 +4,17 @@
 > the agent reference: read `../llms.txt` first.
 
 Every result has `ok`, `command` and `version`. Failures add `error` (and keep any partial
-result fields, e.g. `issues`, `applied`).
+result fields, e.g. `issues`, `applied`). Any result can also have `updateAvailable`.
 
 ```ts
+export interface UpdateAvailable { // absent when up to date, when the check is off, or when npm did not answer
+  current: string; latest: string;
+  security: boolean;  // the installed version is older than one that fixed a security problem
+  command: string;    // e.g. 'pnpm add -D accessnexus@latest' (from the project's lockfile): ask the user first
+  changelog: string;  // URL
+  message: string;
+}
+
 export interface SchemaIssue {
   severity: 'error' | 'warning';
   code: string;   // e.g. 'UNKNOWN_COLUMN'

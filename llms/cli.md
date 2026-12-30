@@ -202,6 +202,10 @@ Colors are disabled when stdout is not a TTY or `NO_COLOR` is set.
   (default `false`), `comment` (default `true`), `github-token`, `version`; output `failed`. Needs
   `permissions: pull-requests: write`; secrets are not available on fork PRs. Human walkthrough:
   docs page `guide/audit`.
+- Update notice — every command reports a newer version: `updateAvailable` in `--json`, stderr otherwise
+  (once a day at a terminal, always for a security fix). One request a day to the npm registry
+  (`npm_config_registry` if set), nothing about the project is sent, nothing is installed, and the exit code
+  does not change. Off in CI and with `ACCESSNEXUS_NO_UPDATE_CHECK=1`, `NO_UPDATE_NOTIFIER=1` or `DO_NOT_TRACK=1`.
 - `telemetry on|off|status` — opt-in anonymous usage measurement, OFF by default (never on in CI or
   without a TTY unless you turn it on). `on` writes the state file in the user config dir
   (`ACCESSNEXUS_CONFIG_DIR`, else `$XDG_CONFIG_HOME/accessnexus`, else `~/.config/accessnexus`) with a random
