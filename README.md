@@ -362,7 +362,9 @@ writes are `TO public` only for an explicit `policy.public()`.
   (a profile per sign-up), `policy.sharesTenant` (people who share an org with you), and
   `definePermissions` levels `{ all: [...] }`. See `examples/saas-teams/`.
 - **Access audit** — `npx accessnexus audit` (no schema file needed) shows who can read and write
-  each table of a live Supabase project and lists the holes; read-only, heuristic, fails closed.
+  each table of a live Supabase project and lists the holes: policies, `SECURITY DEFINER` functions the API
+  can call, role / plan columns users can write and Storage policies. Read-only, heuristic, and it says what
+  it did not check.
   `--project-url <url> --i-own-this` (mode C) also checks from the outside what an anonymous visitor can
   read (row counts and column names only, never values). `audit --out snapshot.json` plus
   `audit diff base.json head.json` catches access regressions, and the repository's GitHub Action
@@ -572,7 +574,7 @@ payload against a strict allowlist and stores no IP or user agent). It is not pa
 
 ## Status
 
-`v0.6.0-next` — current release on npm. Only the **Supabase** adapter exists. Ships as a single
+`v0.7.0-next` — current release on npm. Only the **Supabase** adapter exists. Ships as a single
 package (`accessnexus`). See the [CHANGELOG](CHANGELOG.md).
 
 ## License

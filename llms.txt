@@ -5,7 +5,7 @@
 > SQL migrations, Row-Level Security policies, triggers, Postgres functions and a typed
 > client SDK — with Supabase RLS best practices built in. This file has what every
 > task needs: rules, workflow, schema and policies. Details are in `llms/*.md`, by topic.
-> Package version: 0.6.0-next. Requires Node.js >= 20.
+> Package version: 0.7.0-next. Requires Node.js >= 20.
 
 ## How to read this file (index)
 
@@ -102,7 +102,7 @@ Flags and details: `llms/cli.md`. Every command takes `--json`.
 | `push` | Apply the generated SQL; `--dry-run` previews it | **Writes** |
 | `seed` | Upsert the seed rows | **Writes** |
 | `migration discard` | Undo the last migration that was not applied | Reads |
-| `audit` | Who can read and write each table of a live database; `audit diff` compares two snapshots | Reads |
+| `audit` | Who can reach the data of a live database: tables, functions that bypass RLS, role / plan columns, Storage; `audit diff` compares two snapshots | Reads |
 | `test-db up` / `down` | Disposable local Postgres for RLS tests (Docker) | Local only |
 | `telemetry on` / `off` / `status` | Opt-in anonymous `audit` measurement | No |
 
@@ -537,7 +537,7 @@ export default defineSchema({
 });
 ```
 
-## Limits (v0.6.0-next)
+## Limits (v0.7.0-next)
 
 - Only the Supabase adapter exists. Database mode does not generate DDL migrations.
 - Index names come from their content (`idx_<table>_<columns>[_uniq]`); schemas from before

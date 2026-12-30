@@ -6,6 +6,37 @@ All notable changes to `accessnexus` are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0-next] - 2026-12-29
+
+`audit` used to look only at tables and policies. A project could come out clean while a function
+gave its data away. Run it again on projects you already audited: expect new findings, and exit code 1
+where a critical one appears. The first `audit diff` against an older snapshot lists them as new.
+
+### Added
+
+- `audit` checks the functions the API can call. A `SECURITY DEFINER` function bypasses RLS:
+  - `FUNCTION_NULL_BYPASS` (critical when `anon` can call it): a key check such as
+    `IF admin_key <> '...' THEN RAISE` that passes when the argument is null;
+  - `FUNCTION_HARDCODED_KEY`: a key written in the body (never printed);
+  - `ANON_FUNCTION_WRITE` / `ANON_FUNCTION_READ` and `AUTHENTICATED_FUNCTION_WRITE` /
+    `AUTHENTICATED_FUNCTION_READ`: it changes or reads data and never looks at the caller.
+- `audit` checks columns: `SENSITIVE_COLUMN_WRITABLE` when users can set `role`, `is_admin`, `plan`,
+  `subscription_status`, `is_beta`... on rows they may write, and `SENSITIVE_COLUMN_REVIEW` when a
+  trigger, a `WITH CHECK` or a team rule may limit it. `trigger.lockColumns` is recognized.
+- `audit` checks Storage policies by default: `STORAGE_ANON_WRITE`, `STORAGE_AUTHENTICATED_WRITE`,
+  `STORAGE_ANON_READ`, `STORAGE_AUTHENTICATED_READ`.
+- Every report ends with what was not checked, also in `--json` as `coverage: { checked, notChecked }`.
+
+### Fixed
+
+- `audit` showed no access for a role with grants on some columns only (`GRANT UPDATE (name)`).
+- `functionInfo.definition` in `--json` hides long string literals, which may be keys.
+
+### Changed
+
+- In `--json`, `findings[].table` can also name a function (`public.f(p_id uuid)`) or a bucket
+  (`storage.objects (bucket avatars)`).
+
 ## [0.6.0-next] - 2026-12-29
 
 **Upgrading:** run `npx accessnexus generate`, review the diff and push. Every generated function is
