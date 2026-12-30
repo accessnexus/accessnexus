@@ -1,6 +1,6 @@
 {
   "name": "accessnexus",
-  "version": "0.7.0-next",
+  "version": "0.8.0-next",
   "description": "Prove who can access what in your Supabase: define access rules in TypeScript, generate RLS policies, migrations and a typed SDK, test access before you deploy and audit the live database.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -31,6 +31,9 @@
     }
   },
   "sideEffects": false,
+  "accessnexus": {
+    "securityFloor": "0.6.0-next"
+  },
   "bin": {
     "accessnexus": "dist/cli/index.js"
   },

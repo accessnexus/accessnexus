@@ -6,6 +6,17 @@ All notable changes to `accessnexus` are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0-next] - 2026-12-30
+
+### Added
+
+- Update notice: every command says when a newer version exists. People get a short notice on stderr, once a
+  day per version; coding agents get `updateAvailable` in every `--json` result, with the command for the
+  project's package manager. Versions with a known security problem are marked `security: true`. It never
+  installs anything and never changes the exit code. One request a day to the npm registry, nothing about the
+  project is sent; off in CI and with `ACCESSNEXUS_NO_UPDATE_CHECK=1`.
+- The `AGENTS.md` block tells agents to ask before updating. Run `npx accessnexus init --yes` to refresh it.
+
 ## [0.7.0-next] - 2026-12-29
 
 `audit` used to look only at tables and policies. A project could come out clean while a function

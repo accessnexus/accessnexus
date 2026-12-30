@@ -5,7 +5,7 @@
 > SQL migrations, Row-Level Security policies, triggers, Postgres functions and a typed
 > client SDK — with Supabase RLS best practices built in. This file has what every
 > task needs: rules, workflow, schema and policies. Details are in `llms/*.md`, by topic.
-> Package version: 0.7.0-next. Requires Node.js >= 20.
+> Package version: 0.8.0-next. Requires Node.js >= 20.
 
 ## How to read this file (index)
 
@@ -44,6 +44,9 @@ Read this file once, then open ONLY the topic file the task needs. They sit next
   user first — that deletes data). It never runs the seed unless `--seed` is passed.
 - All commands are non-interactive when stdin is not a TTY, accept `--json`, and use
   exit codes 0 = ok, 1 = fixable error (read `error.hint`), 2 = AccessNexus bug.
+- A result with `updateAvailable` means a newer version exists. Tell the user once, clearly when
+  `security` is true, and finish the task. Update only with their OK: run its `command`, read the
+  `changelog`, then `validate`, `diff` and `generate`; never `push` as part of an update.
 
 ## Standard agent workflow
 
@@ -537,7 +540,7 @@ export default defineSchema({
 });
 ```
 
-## Limits (v0.7.0-next)
+## Limits (v0.8.0-next)
 
 - Only the Supabase adapter exists. Database mode does not generate DDL migrations.
 - Index names come from their content (`idx_<table>_<columns>[_uniq]`); schemas from before

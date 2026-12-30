@@ -556,7 +556,11 @@ use AccessNexus) — notably: **commits carry no AI co-author or attribution.**
 
 ## Privacy and telemetry
 
-AccessNexus collects nothing by default. `npx accessnexus telemetry on` opts in to anonymous measurement of the
+AccessNexus collects nothing by default. To tell you about new versions, the CLI asks the npm registry for the latest
+one at most once a day, sending nothing about you or the project (`ACCESSNEXUS_NO_UPDATE_CHECK=1` turns it off; it is
+off in CI).
+
+`npx accessnexus telemetry on` opts in to anonymous measurement of the
 `audit` command; `telemetry off` opts out and forgets the install id, and `DO_NOT_TRACK=1` always disables it.
 It is never enabled in CI or non-interactive runs unless you turn it on (`telemetry on` or `ACCESSNEXUS_TELEMETRY=1`).
 
@@ -574,7 +578,7 @@ payload against a strict allowlist and stores no IP or user agent). It is not pa
 
 ## Status
 
-`v0.7.0-next` — current release on npm. Only the **Supabase** adapter exists. Ships as a single
+`v0.8.0-next` — current release on npm. Only the **Supabase** adapter exists. Ships as a single
 package (`accessnexus`). See the [CHANGELOG](CHANGELOG.md).
 
 ## License
